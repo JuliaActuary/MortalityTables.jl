@@ -102,7 +102,7 @@ function _lookup(v, axs, coords)
     end
     return v[idx...]
 end
-function _label(a, x, allow)
+function _covered_label(t, a, x, allow = false)
     x isa Integer || throw(ArgumentError("expected integer $(a.name)"))
     a.coverage.kind == LabelCoverage.Unknown && throw(ArgumentError("unknown coverage on $(a.name)"))
     for (label, b) in a.coverage.bounds
@@ -112,11 +112,15 @@ function _label(a, x, allow)
             return label
         end
     end
-    _position(a, x)
+    x in a.labels || _unsupported(t, a.name, x, a.labels)
     return x
 end
-function _mapcoords(axs, c, allow)
-    return (; (a.name => _label(a, get(() -> throw(ArgumentError("missing $(a.name)")), c, a.name), allow) for a in axs)...)
+function _mapcoords(t, axs, c, allow)
+    labels = map(axs) do a
+        haskey(c, a.name) || throw(ArgumentError("missing $(a.name)"))
+        a.name => _covered_label(t, a, c[a.name], allow)
+    end
+    return (; labels...)
 end
 function _selectcell(t, c)
     if t isa SelectUltimateTable && !(t.select isa GroupedRows)
@@ -167,9 +171,9 @@ function locate(t::ActuarialTable, actual::NamedTuple; select = true, allow_open
         if first(axs).name === :attained_age
             isnothing(d) && throw(ArgumentError("need duration"))
             if d <= last(axs[2].labels)
-                return (select = _mapcoords(Base.front(axs), c, allow_open_band),)
+                return (select = _mapcoords(t, Base.front(axs), c, allow_open_band),)
             end
-            return (ultimate = _mapcoords((last(axs),), c, allow_open_band),)
+            return (ultimate = _mapcoords(t, (last(axs),), c, allow_open_band),)
         end
         (isnothing(x) || isnothing(d)) && throw(ArgumentError("need issue_age and duration or attained_age"))
         label = _covered_label(t, first(axs), x, allow_open_band)
@@ -182,9 +186,9 @@ function locate(t::ActuarialTable, actual::NamedTuple; select = true, allow_open
         end
     end
     if t isa MortalityTable || _regions(t)
-        return (ultimate = _mapcoords((last(axs),), c, allow_open_band),)
+        return (ultimate = _mapcoords(t, (last(axs),), c, allow_open_band),)
     end
-    return (values = _mapcoords(axs, c, allow_open_band),)
+    return (values = _mapcoords(t, axs, c, allow_open_band),)
 end
 
 function Base.getindex(t::ValueTable, i::Integer; kw...)
@@ -311,14 +315,6 @@ Base.hash(t::TableSet, h::UInt) = _hash_rates(t.tables, hash(t.metadata, hash(Ta
 _table_name(t) = isnothing(t.metadata.id) ? something(t.metadata.name, string(nameof(typeof(t)))) : "SOA $(t.metadata.id)"
 @noinline function _unsupported(t, name, x, labels)
     throw(KeyError("$(_table_name(t)) $name=$x outside supported labels $(first(labels)):$(last(labels))"))
-end
-function _covered_label(t, a, x, allow = false)
-    try
-        return _label(a, x, allow)
-    catch e
-        e isa KeyError || rethrow()
-        _unsupported(t, a.name, x, a.labels)
-    end
 end
 
 function _table_summary(io, t)

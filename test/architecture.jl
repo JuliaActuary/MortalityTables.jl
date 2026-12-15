@@ -235,6 +235,10 @@ end
         @test keys(MT.table(id)) == [:block_1, :block_2]
     end
     @test_throws "SOA 1118 issue_age=130 outside supported labels 0:99" MT.rates(MT.table(1118); issue_age = 130)
+    @test_throws "SOA 1118 attained_age=300 outside supported labels 25:120" MT.locate(
+        MT.table(1118), (issue_age = 5, attained_age = 300)
+    )
+    @test_throws "SOA 1701 duration=20 outside supported labels 1:19" MT.locate(MT.table(1701), (duration = 20,))
     @test_throws "SOA 3612 calendar_year=2038" MT.improve(MT.table(3534), MT.table(3612); year = 2038, extrapolation = :error)
 end
 

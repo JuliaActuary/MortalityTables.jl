@@ -4,7 +4,8 @@
 
 - See [the migration guide](docs/src/migration.md) and [catalogue changes](data/README.md). Use `table(id)` for the default type and `rawtable(id)` for published cells. Loads have independent storage. Ambiguous names require IDs.
 - Use `locate` and `rates` to map actual policy coordinates. Use `improve`, `cohort` and `lives_to_rates` for explicit transformations.
-- Vector expectations include the last interval. Supply a temporary endpoint if survivors remain. Constant force and Balducci reject impossible conditioning. The direct death probability in `survival_decrement` retains small claims.
+- `complete_life_expectancy(rates, age)` now counts the year from the last listed age to the next birthday. This can raise the result slightly. For table 1 at age 1, life expectancy rises from 65.96302 to 65.96307 years.
+- Constant force and Balducci reject impossible conditioning. The direct death probability in `survival_decrement` retains small claims.
 
 - The bundled mort.SOA.org tables are refreshed from the 2020-02-15 snapshot to the tables as published on 2026-12-12. Values are as the SOA publishes them. Changes:
   - All 45 added tables are inspectable, including MP-2021 and the group term life tables.
