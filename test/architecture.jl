@@ -237,3 +237,29 @@ end
     @test_throws "SOA 1118 issue_age=130 outside supported labels 0:99" MT.rates(MT.table(1118); issue_age = 130)
     @test_throws "SOA 3612 calendar_year=2038" MT.improve(MT.table(3534), MT.table(3612); year = 2038, extrapolation = :error)
 end
+
+# SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
+# https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf
+@testset "MP-2021 published period rates and cohort expectations" begin
+    # Table D.1, unloaded mortality. The female retiree age-50 rate is .00270 in 2012.
+    base, scale = MT.table(3533), MT.table(3611)
+    expected = [261, 258, 256, 253, 251, 249, 247, 246, 244, 243, 242]
+    for (year, rate) in zip(2017:2027, expected)
+        q = MT.improve(base, scale; year).ultimate[50]
+        @test round(Int, 100000q) == rate
+    end
+    # Table 4.3, MP-2021 column. Switch from employee to retiree at 62.
+    for (offset, published) in (
+        (0, [63.46, 52.87, 42.35, 31.92, 22.22, 13.94, 7.48, 3.72]),
+        (1, [60.06, 49.58, 39.24, 28.95, 19.59, 12.05, 6.28, 3.13]),
+    )
+        employee = MT.table(3565 + offset).ultimate
+        retiree = MT.table(3567 + offset).ultimate
+        rates = [x < 62 ? employee[x] : retiree[x] for x in 25:120]
+        base = MT.MortalityTable(MT.UltimateMortality(rates; start_age = 25))
+        for (age, expected_years) in zip(25:10:95, published)
+            c = MT.cohort(base, MT.table(3611 + offset); age, year = 2021, base_year = 2012)
+            @test round(MT.complete_life_expectancy(c.ultimate, age); digits = 2) == expected_years
+        end
+    end
+end
