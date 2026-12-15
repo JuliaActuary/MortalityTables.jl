@@ -14,6 +14,8 @@ A Julia package for working with MortalityTables. Has:
 - Friendly syntax and flexible usage
 - Extensive set of parametric mortality models.
 
+See [Migrating to version 4](docs/src/migration.md) for typed tables, grouped ages, improvement and changed expectation horizons.
+
 ## On this Page:
 - [Examples](#examples)
   - [Quickstart](#quickstart)
@@ -187,7 +189,7 @@ Not all tables have been tested that they work by default, though no issues have
 
 #### Load custom set of tables
 
-Download the `.xml` [aka the (`XTbML` format)](https://mort.soa.org/About.aspx) version of the table from [mort.SOA.org](https://mort.soa.org) and place it in a directory of your choosing. Then call `MortalityTables.read_tables(path_to_your_dir)`, which returns a `Dict` of the tables by name.
+Download the `.xml` [aka the (`XTbML` format)](https://mort.soa.org/About.aspx) version of the table from [mort.SOA.org](https://mort.soa.org) and place it in a directory of your choosing. Then call `MortalityTables.read_tables(path_to_your_dir)`, which returns a `Dict` of unresolved tables keyed by relative path.
 
 ### [mort.SOA.org](https://mort.soa.org) Tables
 
@@ -218,7 +220,7 @@ If you have a file using the XTbML format:
 ```
 using MortalityTables
 path = "path/to/table.xml"
-table = MortalityTables.readXTbML(path)
+table = MortalityTable(MortalityTables.rawtable(path))
 ```
 
 ### Custom Tables

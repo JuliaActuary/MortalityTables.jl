@@ -1,13 +1,30 @@
 # MortalityTables.jl release notes
 
-## Unreleased
+## Version 4.0
+
+- See [the migration guide](docs/src/migration.md) and [catalogue changes](data/README.md). Use `table(id)` for the default type and `rawtable(id)` for published cells. Loads have independent storage. Ambiguous names require IDs.
+- Use `locate` and `rates` to map actual policy coordinates. Use `improve`, `cohort` and `lives_to_rates` for explicit transformations.
+- Vector expectations include the last interval. Supply a temporary endpoint if survivors remain. Constant force and Balducci reject impossible conditioning. The direct death probability in `survival_decrement` retains small claims.
 
 - The bundled mort.SOA.org tables are refreshed from the 2020-02-15 snapshot to the tables as published on 2026-12-12. Values are as the SOA publishes them. Changes:
-  - 45 tables are new. 23 of them load: the CIA 2014 tables (61001–61020), the Trinidad and Tobago and Jamaica 2011 population tables, and the 2023 Group Term Life Waiver Study ultimate probabilities (3706–3709). The other 22 use layouts the package does not read yet (multiple tables per file, or calendar-year axes), such as Scale MP-2021, CIA MI-2017 and CanMI-2024, and the 2016 Group Term Life table.
+  - All 45 added tables are inspectable, including MP-2021 and the group term life tables.
   - 1975-80 Mortality Tables with Manulife Extensions (3601–3604): the SOA relabelled the ultimate rates from ages 0–90 to ages 15–104, so `table(3601).ultimate[x]` now gives the rate that was at `x - 15`, and the select rows continue into the ultimate rates at the right ages.
   - 1974 Medical Expense Tables, $10 Daily Hospital Benefit, Male (2843): the age-20 value is 5.12 (was 512).
-  - 1941 CSO Experience Table (2), 1941 CSO with Davis' Extension, ALB (4) and 1958 CSO Male, ALB (7): the SOA now gives a final rate slightly above one (1.00002, 1.00008 and 1.0000009). Survival to earlier ages is unchanged. Survival past the last age is a tiny negative number rather than zero, and within the last year of age `ConstantForce()` throws a `DomainError` and `Balducci()` gives a negative survival.
+  - 1941 CSO Experience Table (2), 1941 CSO with Davis' Extension, ALB (4) and 1958 CSO Male, ALB (7): the SOA now gives a final rate slightly above one (1.00002, 1.00008 and 1.0000009). Survival to earlier ages is unchanged. Checked binding rejects the defective year. A plain vector can still yield negative survival.
   - RP-2000 Combined Healthy, Male (987) and Female (991) dropped "1992 Base Mortality Table - " from their names. The earlier names still work with `table(name)`.
+
+### Breaking changes
+
+- `table(id)` and `get_SOA_table(id)` return mortality, decrement, improvement, data or a set of components. Use `table(MortalityTable, id)` to require mortality. Each call returns independent storage.
+- `readXTbML` is removed. Use `MortalityTables.rawtable(path)` and declare a supported layout with `MortalityTable(raw)`. `read_tables(dir)` now uses relative paths as keys. `table_source_map` maps names to vectors of IDs. An ambiguous name raises an error listing the IDs.
+- Direct select rows on 352–355 throw. Use `MortalityTables.rates(t; issue_age=13)` to respect the actual issue age. Tables 1447–1458 label durations from zero in the archive and from one in the typed view.
+- Full vector expectations throw when survivors remain. Supply `through_age` for temporary expectations. See [the ledger](data/migration.tsv) for results and [the migration guide](docs/src/migration.md) for examples.
+- Of the 1,729 previously loading mortality candidates, the following 26 now return data because of a different measure or unresolved interpretation. These are 855, 860–862, 2361–2363, 2718, 2745–2746, 2755–2756, 2759–2760, 2763–2764, 2817, 2827, 2829, 2831, 2835, 2855, 2914–2915 and 3139–3140. Six additional composite group benefit series (451–456) also return data, bringing the total to 32. Table 950 returns remarriage probabilities.
+- The component registry uses rule-based classifications. Human approval of non-mortality interpretations is outstanding.
+
+## v3.0.0
+
+### Parametric models
 
 - Added `Makeham2` and `Gompertz2` location/scale parameterizations and the `Carriere1` and `Carriere2` survival mixtures. The mixtures validate their weights, locations, and scales, compute an instantaneous hazard, and support the standard cumulative hazard, survival, and decrement interface. All new Unicode keywords have ASCII aliases.
 
@@ -18,8 +35,6 @@
   Zero-age limits refer to ordinary numeric ages. ForwardDiff age derivatives at exactly zero can return `NaN` for `InverseWeibull` and the Carrière mixtures, both where the right-hand derivative is finite and where a singular Weibull component makes it `+Inf` (including the default `Carriere2`). These limitations are tracked in [#157](https://github.com/JuliaActuary/MortalityTables.jl/issues/157).
 
 - Inverse-Weibull and inverse-Gompertz laws now evaluate their cumulative hazards and hazards stably near age zero and in distant tails. Inverse-Weibull's hazard at zero is its limit, zero, rather than `NaN`.
-
-## v3.0.0
 
 ### Breaking changes
 

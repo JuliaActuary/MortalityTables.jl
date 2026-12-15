@@ -7,6 +7,7 @@ makedocs(;
         "Home" => "index.md",
         "Manual" => [
             "Usage and Examples" => "examples.md",
+            "Migrating to 4" => "migration.md",
             "Tables" => "Tables.md",
             "Parametric Models" => "ParametricMortalityModels.md",
             "Comparison Tool" => "ComparisonTool.md",

@@ -2,7 +2,7 @@
 
 ## MortalityTables.jl types
 
-There are two types of MortalityTable subtypes for SOA data: `SelectUltimateTable` and `UltimateTable`, so define a function for each. 
+Annual all-cause mortality uses `SelectUltimateTable` or `UltimateTable`. A rule-based registry also identifies decrement probabilities, improvement scales and other data. A `TableSet` holds several named components. Use `tableinfo` on an individual component to inspect its interpretation.
 
 A table with both select and ultimate rates:
 
@@ -59,13 +59,12 @@ MortalityTables.table("2001 VBT Residual Standard Select and Ultimate - Male Non
 
 Built in are partial year assumptions, making it easy to use more realistic assumptions like a uniform distribution of deaths. The types `Balducci()`, `UniformDeaths()`, and `ConstantForce()` are used to dispatch to the appropriate function without any runtime overhead.
 
-## Where MortalityTables.jl falls short
+## Mortality improvement
 
-In no particular order:
+`MortalityTables.improve` projects a period table at fixed attained ages. `MortalityTables.cohort` reads the age and year diagonal. Both use the scale's stated coverage and the same annual calculation. See [Migrating to MortalityTables 4](migration.md).
 
-- it mainly relies on data from mort.SOA.org. Some of the tables have issues like inconsistent naming, missing fields
-- would be nice to offer 'sets' of table to users. Early tests failed to do this in an automated way because of issues with the naming consistency of tables mentioned in the first bullet
-- (currently) no automatic conversion to a dataframe-compatible, though this is discussed above
-- MortalityTables.jl is a misnomer, as the `ORT` of MORT.SOA.org is 'other rate tables' which are offered in MortalityTables.jl
-- no built-in support for mortality improvement
-- has issues with autodifferentiation because of the discrete and non-continuous nature of the annual rate tables
+A formula parameter such as AVÖ lambda stays in a `DataTable`. An annual percentage reduction would apply the wrong model. For MP-2014 through MP-2021, the first age row covers ages 0 through 20. The last year repeats under the source convention. Specify `extrapolation=:error` for strict year limits.
+
+## Limits
+
+Published data can contain contradictory descriptions and invalid rates. Inspect the study, coverage, period and notes before binding. Rule-based classification still requires human review. An unlabelled rate vector carries no evidence of its event or origin.

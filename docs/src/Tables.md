@@ -18,7 +18,7 @@ There are a variety of ways to load your own tables, reference online tables, or
 Comes with some tables built in via [mort.SOA.org](https://mort.soa.org) and by using [you agree to their terms](https://mort.soa.org/TermsOfUse.aspx).
 
 !!! note
-    Many mortality tables from `mort.SOA.org` have been tested to work, however not *all* mortality tables have been tested. Additionally, `mort.SOA.org` provides non-mortality rate tables which may not be properly parsed by this package. Try it and look at a few of the resulting values. If you encounter any issues, please [file an issue](https://github.com/JuliaActuary/MortalityTables.jl/issues).
+    The full archive is checked for readable cells. Classification is rule-based. Inspect the study, measure and coverage before using a table as an assumption. If you encounter any issues, please [file an issue](https://github.com/JuliaActuary/MortalityTables.jl/issues).
 
 Sample of some of the included table sets:
 
@@ -31,7 +31,7 @@ Sample of some of the included table sets:
 1980 CET
 ```
 
-The names of the bundled tables are the keys of `MortalityTables.table_source_map`, which maps each name to its mort.SOA.org id.
+The names of the bundled tables are the keys of `MortalityTables.table_source_map`, which maps each name to its candidate mort.SOA.org IDs.
 
 If you would like more tables added by default, please open a GitHub issue with the request.
 
@@ -39,8 +39,7 @@ If you would like more tables added by default, please open a GitHub issue with 
 
 Given a table id ([for example](https://mort.soa.org/ViewTable.aspx?&TableIdentity=60029) `60029`)
 or name, `get_SOA_table` (also called `MortalityTables.table`) loads the bundled copy of the
-table. Remember that not all tables have been tested, though the standard source format should
-mean compatibility with `MortalityTables.jl`.
+table. The return type depends on the series. Use `MortalityTables.tableinfo` to inspect a component.
 
 ```julia
 aus_life_table_female = get_SOA_table(60029)
@@ -49,7 +48,7 @@ aus_life_table_female.ultimate[0]  # returns the attained age 0 rate of 0.10139
 
 ### Load custom set of tables
 
-Download the `.xml` [aka the (`XTbML` format)](https://mort.soa.org/About.aspx) version of the table from [mort.SOA.org](https://mort.soa.org) and place it in a directory of your choosing. Then call `MortalityTables.read_tables(path_to_your_dir)`, which returns a `Dict` of the tables by name.
+Download the `.xml` [aka the (`XTbML` format)](https://mort.soa.org/About.aspx) version of the table from [mort.SOA.org](https://mort.soa.org) and place it in a directory of your choosing. Then call `MortalityTables.read_tables(path_to_your_dir)`, which returns a `Dict` of unresolved tables keyed by relative path.
 
 
 ### From CSV
@@ -72,7 +71,7 @@ If you have a file using the XTbML format:
 ```
 using MortalityTables
 path = "path/to/table.xml"
-table = MortalityTables.readXTbML(path)
+table = MortalityTable(MortalityTables.rawtable(path))
 ```
 
 ### Custom Tables
@@ -124,9 +123,8 @@ my_table = MortalityTable(
 ```
 
 ```@docs; canonical=false
-MortalityTables.readXTbML
+MortalityTables.rawtable
 MortalityTables.table
-MortalityTables.get_SOA_table
 ```
 
 ## Table Constructors
