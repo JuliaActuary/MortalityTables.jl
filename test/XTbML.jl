@@ -1,3 +1,30 @@
+# Compare the physical source, including blanks, with every stored destination.
+# An exact-age select row can end before the rectangular block ends. Cells past
+# that horizon must be blanks, and the original block still retains them.
+function check_assembly(t, raw, recipe)
+    info = MortalityTables.tableinfo(t)
+    for (n,role,divisor,offset) in recipe.blocks
+        b = raw.blocks[n]
+        region = role == :values && t isa MortalityTable ? :ultimate : role
+        axs = MortalityTables._axes(t, region)
+        names = map(a -> a.name, axs)
+        for i in CartesianIndices(b.values)
+            labels = ntuple(j -> b.labels[j][i[j]] + (j == 2 ? offset : 0), length(names))
+            value = b.values[i] / divisor
+            if region == :select && t isa MortalityTable && !(t.select isa MortalityTables.GroupedRows)
+                x,d = labels
+                if x+d-1 > lastindex(t.select[x])
+                    ismissing(value) || error("lost rate at $(raw.metadata.id), $labels")
+                    continue
+                end
+            end
+            cell = NamedTuple{(region,)}((NamedTuple{names}(labels),))
+            isequal(t[cell], value) || error("wrong destination at $(raw.metadata.id), $cell")
+        end
+    end
+    return true
+end
+
 using XML: XML
 
 @testset "XTbML" begin
@@ -35,7 +62,7 @@ using XML: XML
     end
 
     @testset "read_tables" begin
-        # every XTbML file under the directory, keyed by table name, skipping hidden and other files
+        # every XTbML file under the directory, keyed by relative path, skipping hidden and other files
         dir = mktempdir()
         mkdir(joinpath(dir, "sub"))
         cp(joinpath(soa_tbl_dir, "t17.xml"), joinpath(dir, "t17.xml"))
@@ -127,7 +154,12 @@ using XML: XML
                 id = parse(Int, f[2:end-4])
                 t = MortalityTables.table(id)
                 @test t isa MortalityTables.ActuarialTable
-                for b in MortalityTables.rawtable(id).blocks
+                raw = MortalityTables.rawtable(id)
+                for recipe in MortalityTables._REGISTRY[id]
+                    component = t isa MortalityTables.TableSet ? t[Symbol(recipe.fields[2])] : t
+                    @test check_assembly(component, raw, recipe)
+                end
+                for b in raw.blocks
                     counts .+= (1,length(b.values),count(ismissing,b.values))
                 end
             end

@@ -1,21 +1,7 @@
 
 
-function open_and_read(path)
-    bytes = read(path)
-    if bytes[1:3] == [0xef, 0xbb, 0xbf]
-        # Why skip the first three bytes of the response?
-
-        # From https://docs.python.org/3/library/codecs.html
-        # To increase the reliability with which a UTF-8 encoding can be detected,
-        # Microsoft invented a variant of UTF-8 (that Python 2.5 calls "utf-8-sig")
-        # for its Notepad program: Before any of the Unicode characters is written
-        # to the file, a UTF-8 encoded BOM (which looks like this as a byte sequence:
-        # 0xef, 0xbb, 0xbf) is written.
-        return String(bytes[4:end])
-    else
-        return String(bytes)
-    end
-end
+open_and_read(path) = _xml_string(read(path))
+_xml_string(bytes) = length(bytes)>=3 && bytes[1:3]==[0xef,0xbb,0xbf] ? String(bytes[4:end]) : String(bytes)
 
 ### XTbML node helpers
 

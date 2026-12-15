@@ -57,8 +57,9 @@ function improve(base::MortalityTable,scale::ImprovementScale; year,base_year=no
     u = projectrow(base.ultimate)
     base isa UltimateTable && return MortalityTable(u;metadata=md)
     base.select isa GroupedRows && throw(ArgumentError("grouped ages require cohort with actual issue_age"))
-    rows = map(eachindex(base.select)) do x
+    rows = map(firstindex(base.select):lastindex(base.select)) do x
         row = base.select[x]
+        ismissing(row) && return missing
         if length(md.info.axes)==3
             for a in x+last(md.info.axes[2].labels):lastindex(row)
                 isequal(row[a],base.ultimate[a]) || throw(ArgumentError("inconsistent tail at ($x,$a)"))

@@ -98,6 +98,7 @@ function _lookup(v,axs,coords)
     v[idx...]
 end
 function _label(a,x,allow)
+    x isa Integer || throw(ArgumentError("expected integer $(a.name)"))
     a.coverage.kind == LabelCoverage.Unknown && throw(ArgumentError("unknown coverage on $(a.name)"))
     for (label,b) in a.coverage.bounds
         if b.lo <= x && (isnothing(b.hi) || x < b.hi)
@@ -114,7 +115,9 @@ function _mapcoords(axs,c,allow)
 end
 function _selectcell(t,c)
     if t isa SelectUltimateTable && !(t.select isa GroupedRows)
-        return t.select[c.issue_age][c.issue_age+c.duration-1]
+        row = t.select[c.issue_age]
+        ismissing(row) && throw(ArgumentError("missing selected row $(c.issue_age)"))
+        return row[c.issue_age+c.duration-1]
     end
     v = t isa SelectUltimateTable ? t.select.values : t.values.select
     _lookup(v,_axes(t,:select),c)
@@ -152,7 +155,7 @@ function locate(t::ActuarialTable,actual::NamedTuple;select=true,allow_open_band
     isnothing(d) || d>=1 || throw(DomainError(d,"duration starts at one"))
     c = (;actual...,attained_age=age,duration=d)
     if _regions(t) && select
-        isnothing(x) || isnothing(d) ? throw(ArgumentError("need issue_age and duration or attained_age")) : nothing
+        (isnothing(x) || isnothing(d)) && throw(ArgumentError("need issue_age and duration or attained_age"))
         label = _label(first(axs),x,allow_open_band)
         if length(axs)==2 || d<=last(axs[2].labels)
             return (select=(issue_age=label,duration=d),)
@@ -204,8 +207,10 @@ end
 
 """Exclusive covered age. This endpoint makes no assertion about extinction."""
 function covered_through(t::MortalityTable;issue_age,select=true)
-    if select && t isa SelectUltimateTable && isnothing(t.metadata.info)
-        return lastindex(t.select[issue_age])+1
+    if select && t isa SelectUltimateTable && !(t.select isa GroupedRows)
+        row = t.select[issue_age]
+        ismissing(row) && throw(ArgumentError("missing row at issue age $issue_age"))
+        return lastindex(row)+1
     end
     lastindex(t.ultimate)+1
 end
@@ -225,6 +230,10 @@ function rates(t::Union{MortalityTable,DecrementTable}; issue_age, issue_year=no
         years = covered_through(t;issue_age,select)-issue_age
     end
     years isa Integer && years>0 || throw(ArgumentError("need a positive horizon"))
+    if select && t isa SelectUltimateTable && length(info.axes)==2
+        row = t.select[issue_age]
+        ismissing(row) && throw(ArgumentError("missing row at issue age $issue_age"))
+    end
     q = map(0:years-1) do k
         actual = (;issue_age, duration=k+1, attained_age=issue_age+k)
         isnothing(issue_year) || (actual = (;actual...,calendar_year=issue_year+k))
@@ -235,4 +244,16 @@ function rates(t::Union{MortalityTable,DecrementTable}; issue_age, issue_year=no
         v
     end
     OffsetArray(q,issue_age-1)
+end
+
+# An explicit matrix retains its duration boundary, unlike preassembled rows.
+function MortalityTable(select::AbstractMatrix,ultimate::AbstractVector;
+                        start_age=0,metadata=TableMetaData())
+    isnothing(metadata.info) || throw(ArgumentError("build a new interpretation for manual rates"))
+    x = TableAxis(:issue_age,start_age:start_age+size(select,1)-1)
+    d = TableAxis(:duration,1:size(select,2))
+    a = TableAxis(:attained_age,axes(ultimate,1))
+    info = TableInfo(measure=:probability,event=:death,basis=ProbabilityBasis.Absolute,axes=(x,d,a))
+    rows = SelectMortality(collect(select),ultimate;start_age)
+    MortalityTable(rows,ultimate;metadata=_withinfo(metadata,info))
 end

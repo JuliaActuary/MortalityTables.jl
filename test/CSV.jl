@@ -214,3 +214,19 @@ end
     # a row with a blank first cell ends the block of rates
     @test mt.ultimate == UltimateMortality([0.1, 0.2], start_age = 60)
 end
+@testset "Uninterpreted CSV" begin
+    csv = CSV.File(IOBuffer("""
+    Table Name:,external
+    Table Identity:,3142
+
+    Row\\Column,Rate
+    40,0.1
+    41,
+    42,0.3
+    """); header=false, silencewarnings=true)
+    raw = MortalityTables.rawtable(csv)
+    @test isequal(only(raw.blocks).values, [0.1, missing, 0.3])
+    t = MortalityTable(raw)
+    @test MortalityTables.tableinfo(t).source === nothing
+    @test ismissing(t.ultimate[41])
+end

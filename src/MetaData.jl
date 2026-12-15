@@ -10,6 +10,7 @@ Has the following fields, which default to `nothing` if not specified with a key
 - `description`
 - `comments`
 - `source_path`
+- `info` holds the table interpretation for one component
 
 When you call a `MortalityTable` interactively, it will nicely print this summary information.
 
@@ -29,7 +30,7 @@ And the `source_path` would be: [https://mort.soa.org/ViewTable.aspx?&TableIdent
 # Example usage:
 ```
 julia-repl> TableMetaData(name="My Table Name")
-TableMetaData("My Table Name", nothing, nothing, nothing, nothing, nothing, nothing, nothing)
+TableMetaData("My Table Name", nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing)
 ```
 
 """

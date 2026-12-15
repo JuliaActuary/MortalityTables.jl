@@ -16,6 +16,15 @@ function _registry()
     components = Dict{Int,Vector{Recipe}}()
     for r in _records("components")
         id,key = parse(Int,r[1]),Symbol(r[2])
+        length(r)==16 || error("invalid registry row $id")
+        r[4] in ("mortality","data","decrement","scale") || error("invalid kind $id")
+        if r[4]=="mortality"
+            r[5:6]==["probability","death"] && r[8:9]==["year","Absolute"] || error("invalid mortality semantics $id")
+        elseif r[4]=="decrement"
+            r[5]=="probability" && r[8]!="-" || error("invalid decrement semantics $id")
+        elseif r[4]=="scale"
+            r[5]=="improvement" || error("invalid scale semantics $id")
+        end
         recipe = Recipe(r,[],[])
         haskey(recipes,(id,key)) && error("duplicate component $id $key")
         recipes[id,key] = recipe
@@ -24,6 +33,8 @@ function _registry()
         id in ids || push!(ids,id)
     end
     for (id,key,n,role,divisor,offset) in _records("blocks")
+        role in ("values","select","ultimate") && parse(Int,divisor)>0 || error("invalid recipe $id")
+        offset=="0" || (role=="select" && offset=="1") || error("unsupported duration offset $id")
         push!(recipes[parse(Int,id),Symbol(key)].blocks,
               (parse(Int,n),Symbol(role),parse(Int,divisor),parse(Int,offset)))
     end
@@ -36,6 +47,15 @@ function _registry()
         end
         push!(r.coverage,AxisCoverage(getproperty(LabelCoverage,Symbol(uppercasefirst(kind))),Tuple(intervals)))
     end
+    for (id,rs) in components, r in rs
+        r.fields[16] == first(rs).fields[16] || error("inconsistent file digest $id")
+        roles = getindex.(r.blocks,2)
+        (all(==(:values),roles) || (length(roles)>1 && last(roles)==:ultimate &&
+            all(==(:select),roles[1:end-1]))) || error("inconsistent block roles $id")
+    end
+    # Retain unambiguous pre-refresh RP-2000 spellings.
+    index["RP-2000 - 1992 Base Mortality Table - Male Aggregate – Combined Healthy"] = [987]
+    index["RP-2000 - 1992 Base Mortality Table - Female Aggregate - Combined Healthy"] = [991]
     components,index
 end
 const _REGISTRY, table_source_map = _registry()
@@ -59,7 +79,7 @@ function _raw(id)
             bytes = read(path)
             bytes2hex(sha256(bytes)) == first(_REGISTRY[id]).fields[16] ||
                 error("SOA $id changed, review the registry before interpreting")
-            raw = _parse_raw(open_and_read(path),path)
+            raw = _parse_raw(_xml_string(bytes),path)
             raw.metadata.id == string(id) || error("wrong table identity $id")
             sort([b[1] for r in _REGISTRY[id] for b in r.blocks]) == collect(eachindex(raw.blocks)) ||
                 error("invalid block partition for SOA $id")

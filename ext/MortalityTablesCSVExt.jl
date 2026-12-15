@@ -48,7 +48,10 @@ MortalityTable (Insured Lives Mortality):
 ```
 
 """
-function MortalityTable(lines::CSV.File)
+MortalityTable(lines::CSV.File) = _read_csv(lines, false)
+MortalityTables.rawtable(lines::CSV.File) = _read_csv(lines, true)
+
+function _read_csv(lines::CSV.File, raw)
 	#what lines the table starts at
 	table_starts = findall(line -> ~ismissing(line[1]) && line[1] == "Row\\Column",lines) .+ 1
 
@@ -79,7 +82,32 @@ function MortalityTable(lines::CSV.File)
 	# `_table_from_labels` places, so grouped ages or blank cells keep every rate at its own age.
 	source = "CSV table $(something(d.name, "(unnamed)"))"
 	blocks = [(ts, last_values_line(lines, ts)) for ts in table_starts]
-	select_block, ultimate_block = MortalityTables._select_and_ultimate(blocks, "tables", source)
+    if raw
+        parts = MortalityTables.RawBlock[]
+        for (firstline,lastline) in blocks
+            header = lines[firstline-1]
+            cols = [k for k in 2:length(header) if !ismissing(header[k])]
+            if length(cols)<=1
+                entries = Pair{Tuple{Int},Union{Float64,Missing}}[]
+                for r in firstline:lastline
+                    x = lines[r][2]
+                    push!(entries,(parsemaybe(Int,lines[r][1]),)=>(ismissing(x) ? missing : parsemaybe(Float64,x)))
+                end
+            else
+                entries = Pair{NTuple{2,Int},Union{Float64,Missing}}[]
+                for r in firstline:lastline, k in cols
+                    x = lines[r][k]
+                    push!(entries,(parsemaybe(Int,lines[r][1]),parsemaybe(Int,header[k]))=>
+                        (ismissing(x) ? missing : parsemaybe(Float64,x)))
+                end
+            end
+            vals,labels = MortalityTables._compact(entries,source)
+            push!(parts,MortalityTables.RawBlock(vals,labels,MortalityTables.RawAxis[],nothing,nothing))
+        end
+        isempty(parts) && throw(ArgumentError("CSV has no table headers"))
+        return MortalityTables.RawTable(d,nothing,parts)
+    end
+    select_block, ultimate_block = MortalityTables._select_and_ultimate(blocks, "tables", source)
 	ultimate = _ultimate_records(lines, ultimate_block...)
 	select = isnothing(select_block) ? nothing : _select_rows(lines, select_block...)
 	return MortalityTables._table_from_labels((; select, ultimate, metadata = d), source)

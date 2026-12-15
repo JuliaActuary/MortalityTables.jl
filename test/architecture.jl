@@ -18,6 +18,7 @@ using Dates: Year, Week, Month
     raw.blocks[2].values[1]=0.5
     @test MT.rawtable(1118).blocks[2].values[1]!=0.5
     @test MT.tableinfo(MT.MortalityTable(raw)).source===nothing
+    @test MT.table("RP-2000 - 1992 Base Mortality Table - Male Aggregate – Combined Healthy")==MT.table(987)
     for name in keys(MT.table_source_map)
         length(MT.table_source_map[name])>1 && @test_throws ArgumentError MT.table(name)
     end
@@ -101,4 +102,17 @@ end
         @test b+a*e≈r
         @test a*c≈p
     end
+end
+
+@testset "Explicit and preassembled select rows" begin
+    u=UltimateMortality([.2,.3,.4,1.];start_age=40)
+    s=[.1 .11; .12 .13]
+    t=MortalityTable(s,u;start_age=40)
+    @test MT.locate(t,(issue_age=40,duration=3))==(ultimate=(attained_age=42,),)
+    @test MT.rates(t;issue_age=40)[42]==.4
+    projected=MT.improve(t,MT.ImprovementScale(fill(.01,4);ages=40:43);base_year=2020,year=2021)
+    @test MT.rates(projected;issue_age=40)[42]≈.4*.99
+    u[42]=.5
+    @test_throws ArgumentError MT.rates(t;issue_age=40)
+    @test MT.rates(MortalityTable(t.select,u);issue_age=40)[42]==.4
 end
