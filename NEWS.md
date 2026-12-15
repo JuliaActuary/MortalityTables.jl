@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The bundled mort.SOA.org tables are refreshed from the 2020-02-15 snapshot to the tables as published on 2026-12-12. Values are as the SOA publishes them. Changes:
+  - 45 tables are new. 23 of them load: the CIA 2014 tables (61001–61020), the Trinidad and Tobago and Jamaica 2011 population tables, and the 2023 Group Term Life Waiver Study ultimate probabilities (3706–3709). The other 22 use layouts the package does not read yet (multiple tables per file, or calendar-year axes), such as Scale MP-2021, CIA MI-2017 and CanMI-2024, and the 2016 Group Term Life table.
+  - 1975-80 Mortality Tables with Manulife Extensions (3601–3604): the SOA relabelled the ultimate rates from ages 0–90 to ages 15–104, so `table(3601).ultimate[x]` now gives the rate that was at `x - 15`, and the select rows continue into the ultimate rates at the right ages.
+  - 1974 Medical Expense Tables, $10 Daily Hospital Benefit, Male (2843): the age-20 value is 5.12 (was 512).
+  - 1941 CSO Experience Table (2), 1941 CSO with Davis' Extension, ALB (4) and 1958 CSO Male, ALB (7): the SOA now gives a final rate slightly above one (1.00002, 1.00008 and 1.0000009). Survival to earlier ages is unchanged. Survival past the last age is a tiny negative number rather than zero, and within the last year of age `ConstantForce()` throws a `DomainError` and `Balducci()` gives a negative survival.
+  - RP-2000 Combined Healthy, Male (987) and Female (991) dropped "1992 Base Mortality Table - " from their names. The earlier names still work with `table(name)`.
+
 - Added `Makeham2` and `Gompertz2` location/scale parameterizations and the `Carriere1` and `Carriere2` survival mixtures. The mixtures validate their weights, locations, and scales, compute an instantaneous hazard, and support the standard cumulative hazard, survival, and decrement interface. All new Unicode keywords have ASCII aliases.
 
   `Carriere1` uses `σ₂` in its inverse-Weibull component. Older MortalityLaws implementations used `σ₁` and ignored `σ₂` (corrected upstream in the [v2.3.0 development commit](https://github.com/mpascariu/MortalityLaws/commit/8f13abb1417cc22aec01b82848eea689bf01f048)); fitted parameters from that older formula generally need refitting. MortalityLaws' reported hazards are finite differences, while this package returns the instantaneous force. The inherited `Carriere1` defaults are examples, not a calibrated table: their hazard declines sharply at old ages and their mean lifetime is infinite.
