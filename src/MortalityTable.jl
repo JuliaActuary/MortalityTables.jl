@@ -103,7 +103,7 @@ table.ultimate[99] # 0.99
 
 ```
 """
-abstract type MortalityTable end
+abstract type MortalityTable <: ActuarialTable end
 
 struct SelectUltimateTable{S,U} <: MortalityTable
     select::S

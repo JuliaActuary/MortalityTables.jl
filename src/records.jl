@@ -1,0 +1,89 @@
+abstract type ActuarialTable end
+
+module ProbabilityBasis
+@enum T Absolute Dependent Unknown NotApplicable
+end
+module TimeBasis
+@enum T Period Cohort Unspecified
+end
+module LabelCoverage
+@enum T Exact Grouped Unknown
+end
+
+struct LabelInterval
+    lo::Int
+    hi::Union{Nothing,Int}
+    function LabelInterval(lo, hi)
+        isnothing(hi) || lo < hi || throw(ArgumentError("empty label interval"))
+        new(lo, hi)
+    end
+end
+struct AxisCoverage
+    kind::LabelCoverage.T
+    bounds::Tuple{Vararg{Pair{Int,LabelInterval}}}
+end
+const AxisLabels = Union{UnitRange{Int},Tuple{Vararg{Int}}}
+_labels(xs) = isempty(xs) ? () : last(xs)-first(xs)+1 == length(xs) ? (first(xs):last(xs)) : Tuple(xs)
+
+struct TableAxis
+    name::Symbol
+    labels::AxisLabels
+    coverage::AxisCoverage
+    function TableAxis(name, labels, coverage=AxisCoverage(LabelCoverage.Exact, ()))
+        isempty(labels) && throw(ArgumentError("empty axis $name"))
+        issorted(labels) && allunique(labels) || throw(ArgumentError("labels must increase"))
+        bounds = Dict(coverage.bounds)
+        length(bounds) == length(coverage.bounds) && all(in(labels), keys(bounds)) ||
+            throw(ArgumentError("invalid coverage labels on $name"))
+        if coverage.kind == LabelCoverage.Unknown
+            isempty(bounds) || throw(ArgumentError("unknown axis has bounds"))
+        elseif !isempty(bounds) || coverage.kind == LabelCoverage.Grouped
+            prev = typemin(Int)
+            for x in labels
+                coverage.kind == LabelCoverage.Grouped && !haskey(bounds,x) &&
+                    throw(ArgumentError("missing bounds for $x"))
+                b = get(bounds,x,LabelInterval(x,x+1))
+                prev <= b.lo <= x < something(b.hi,typemax(Int)) ||
+                    throw(ArgumentError("overlap or invalid bounds at $x"))
+                prev = something(b.hi,typemax(Int))
+            end
+        end
+        new(name, _labels(labels), coverage)
+    end
+end
+
+struct SOASource
+    id::Int
+    blocks::Tuple{Vararg{Int}}
+    content::String
+    registry::String
+    artifact::String
+end
+_identity(s::SOASource) = (s.id,s.blocks,s.content,s.registry)
+Base.:(==)(a::SOASource,b::SOASource) = _identity(a)==_identity(b)
+Base.hash(s::SOASource,h::UInt) = hash(_identity(s),h)
+struct Derivation
+    op::Symbol
+    inputs::Tuple{Vararg{Union{Nothing,SOASource,Derivation}}}
+    params::NamedTuple
+end
+
+Base.@kwdef struct TableInfo
+    measure::Symbol
+    event::Symbol
+    axes::Tuple{Vararg{TableAxis}}
+    period::Union{Nothing,Year,Month,Week,Day} = Year(1)
+    basis::ProbabilityBasis.T = ProbabilityBasis.Unknown
+    age_basis::Union{Nothing,Symbol} = nothing
+    base_year::Union{Nothing,Int} = nothing
+    anchor_age::Union{Nothing,Int} = nothing
+    time_basis::TimeBasis.T = TimeBasis.Unspecified
+    source::Union{Nothing,SOASource,Derivation} = nothing
+    notes::Tuple{Vararg{String}} = ()
+end
+_fields(x) = NamedTuple{fieldnames(typeof(x))}(ntuple(i -> getfield(x,i), fieldcount(typeof(x))))
+for T in (Derivation, TableInfo)
+    @eval Base.:(==)(a::$T,b::$T) = isequal(_fields(a),_fields(b))
+    @eval Base.hash(a::$T,h::UInt) = hash(_fields(a),h)
+end
+

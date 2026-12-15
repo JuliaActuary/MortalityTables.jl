@@ -5,13 +5,16 @@ import StringDistances
 using XML
 using Artifacts
 
-include("table_source_map.jl")
+using Dates: Day, Week, Month, Year
+using SHA: sha256
+include("records.jl")
 include("MetaData.jl")
 include("death_distribution.jl")
 include("MortalityTable.jl")
 include("age_basis.jl")
 include("dukes_macdonald.jl")
 include("labeled_tables.jl")
+include("coordinates.jl")
 include("XTbML.jl")
 include("get_SOA_table.jl")
 include("parametric_interface.jl")

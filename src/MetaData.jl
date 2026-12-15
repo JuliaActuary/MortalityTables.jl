@@ -42,7 +42,13 @@ Base.@kwdef struct TableMetaData
     description::Union{Nothing,String} = nothing
     comments::Union{Nothing,String} = nothing
     source_path::Union{Nothing,String} = nothing
+    info::Union{Nothing,TableInfo} = nothing
 end
+TableMetaData(args::Vararg{Any,8}) = TableMetaData(args...,nothing)
+_withinfo(md,info) = TableMetaData(; _fields(md)..., info)
+Base.:(==)(a::TableMetaData,b::TableMetaData) = isequal(_fields(a),_fields(b))
+Base.hash(md::TableMetaData,h::UInt) = hash(_fields(md),h)
+
 
 # A metadata value as a table file gives it (XTbML and CSV alike): `nothing` when the file has no
 # such field, otherwise its text without surrounding whitespace, "" when the field is blank (an
