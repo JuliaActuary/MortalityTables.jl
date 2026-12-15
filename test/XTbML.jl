@@ -23,18 +23,15 @@ using XML: XML
 
     @testset "XTbML loading" begin
         pth = joinpath(soa_tbl_dir,"t1076.xml")
-        xtbl = MortalityTables.parseXTbMLTable(MortalityTables.open_and_read(pth), pth)
-        @test xtbl isa NamedTuple
+        xtbl = MortalityTables.rawtable(pth)
+        @test xtbl isa MortalityTables.RawTable
         @test xtbl.metadata.id == "1076"
         @test xtbl.metadata.content_type == "CSO/CET"
     end
 
-    @testset "readXTbML cache" begin
-        pth = joinpath(soa_tbl_dir,"t1076.xml")
-        # repeated reads of the same path return the identical object
-        @test MortalityTables.readXTbML(pth) === MortalityTables.readXTbML(pth)
-        # the cache holds tables, so a read infers as one
-        @test (@inferred MortalityTable MortalityTables.readXTbML(pth)) isa MortalityTable
+    @testset "independent copies" begin
+        @test MortalityTables.table(1076) !== MortalityTables.table(1076)
+        @test MortalityTables.rawtable(1076).blocks !== MortalityTables.rawtable(1076).blocks
     end
 
     @testset "read_tables" begin
@@ -45,16 +42,15 @@ using XML: XML
         cp(joinpath(soa_tbl_dir, "t1076.xml"), joinpath(dir, "sub", "t1076.xml"))
         write(joinpath(dir, "._t17.xml"), "not a table")
         write(joinpath(dir, "notes.txt"), "not a table")
-        tables = @test_logs (:info, "Loading built-in Mortality Tables...") MortalityTables.read_tables(dir)
-        @test tables isa Dict{String, MortalityTable}
-        t17, t1076 = MortalityTables.table(17), MortalityTables.table(1076)
-        @test sort!(collect(keys(tables))) == sort!([t17.metadata.name, t1076.metadata.name])
-        @test tables[t17.metadata.name].ultimate == t17.ultimate
-        @test tables[t1076.metadata.name].select[35] == t1076.select[35]
+        tables = MortalityTables.read_tables(dir)
+        @test tables isa Dict{String, MortalityTables.ActuarialTable}
+        @test Set(keys(tables)) == Set(["t17.xml",joinpath("sub","t1076.xml")])
+        @test tables["t17.xml"] isa MortalityTables.DataTable
+        @test MortalityTables.tableinfo(tables["t17.xml"]).source === nothing
     end
 
     @testset "Ultimate Only" begin
-        mt = MortalityTables._read_xtbml(joinpath(soa_tbl_dir,"t17.xml"))
+        mt = MortalityTables.table(17)
         @test isa(mt, MortalityTable)
 
         @test mt.ultimate[0] ≈ 0.00245
@@ -64,7 +60,7 @@ using XML: XML
 
     @testset "XTbML to MortalityTable" begin
         @testset "Select and Ultimate" begin
-            mt = MortalityTables._read_xtbml(joinpath(soa_tbl_dir,"t1076.xml"))
+            mt = MortalityTables.table(1076)
             @test isa(mt, MortalityTable)
 
             @test mt.select[35][35] ≈ 0.00037
@@ -106,7 +102,7 @@ using XML: XML
         end
 
         @testset "Ultimate Only, not begin at age 0" begin
-            mt = MortalityTables._read_xtbml(joinpath(soa_tbl_dir,"t18.xml"))
+            mt = MortalityTables.table(18)
             @test isa(mt, MortalityTable)
         end
 
@@ -119,33 +115,23 @@ using XML: XML
             # t357 has three <Table> elements: reading its first and last would silently drop
             # the issue ages in the middle one
             path = joinpath(soa_tbl_dir, "t357.xml")
-            @test_throws ArgumentError MortalityTables._read_xtbml(path)
-            @test_throws "has 3 <Table> elements" MortalityTables._read_xtbml(path)
+            @test_throws ArgumentError MortalityTable(MortalityTables.rawtable(path))
+            @test_throws "has 3 blocks" MortalityTable(MortalityTables.rawtable(path))
         end
 
-        @testset "every bundled table loads, except the known unsupported ones" begin
-            # test/data/unsupported_tables.txt lists each table that does not load, with its error
-            expected = Dict{Int, String}()
-            for line in eachline(joinpath(pkgdir(MortalityTables), "test", "data", "unsupported_tables.txt"))
-                (isempty(line) || startswith(line, "#")) && continue
-                id, err = split(line)
-                expected[parse(Int, id)] = err
-            end
+        @testset "every bundled file and published cell" begin
             files = filter(f -> endswith(f, ".xml") && !startswith(f, "._"), readdir(soa_tbl_dir))
-            failed = Dict{Int, String}()
+            counts = zeros(Int,3)
+            @test length(files)==3057
             for f in files
-                try
-                    # uncached, so this does not fill the table cache
-                    MortalityTables._read_xtbml(joinpath(soa_tbl_dir, f))
-                catch e
-                    failed[parse(Int, f[2:(end - 4)])] = string(nameof(typeof(e)))
+                id = parse(Int, f[2:end-4])
+                t = MortalityTables.table(id)
+                @test t isa MortalityTables.ActuarialTable
+                for b in MortalityTables.rawtable(id).blocks
+                    counts .+= (1,length(b.values),count(ismissing,b.values))
                 end
             end
-            @test length(files) - length(failed) > 2000
-            # the ids of tables that newly fail or newly load
-            @test sort!(collect(setdiff(keys(failed), keys(expected)))) == Int[]
-            @test sort!(collect(setdiff(keys(expected), keys(failed)))) == Int[]
-            @test [id for id in keys(failed) if get(expected, id, nothing) != failed[id]] == Int[]
+            @test counts == [4625,1808546,91747]
         end
     end
 end

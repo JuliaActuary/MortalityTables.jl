@@ -227,10 +227,10 @@ julia> survival(qs,0.5,UniformDeaths())
 0.95
 ```
 """
-function survival(v::AbstractArray, to_age)
+function survival(v::AbstractVector, to_age)
     return survival(v, firstindex(v), to_age)
 end
-function survival(v::AbstractArray, to_age, dd::DeathDistribution)
+function survival(v::AbstractVector, to_age, dd::DeathDistribution)
     return survival(v, firstindex(v), to_age, dd)
 end
 
@@ -247,15 +247,15 @@ _rate_type(v) = _rate_type(nonmissingtype(eltype(v)))
 _rate_type(::Type{T}) where {T} = isconcretetype(T) ? float(T) : Float64
 _survival_type(v, ages...) = float(promote_type(_rate_type(v), map(typeof, ages)...))
 
-function survival(v::AbstractArray, from_age::Int, to_age::Int)
+function survival(v::AbstractVector, from_age::Int, to_age::Int)
     # a reversed interval is the reverse factor (see the docstring)
     from_age > to_age && return inv(survival(v, to_age, from_age))
     # an empty age range (from_age == to_age) reduces to `init`, i.e. one
     return @views reduce(_decrement, v[from_age:(to_age-1)], init = one(_rate_type(v)))
 end
 
-function survival(v::AbstractArray, from_age, to_age, dd::DeathDistribution)
-    # a reversed interval is the reverse factor (see the docstring)
+function survival(v::AbstractVector, from_age, to_age, dd::DeathDistribution)
+    from_age == to_age && return one(_survival_type(v,from_age,to_age))
     from_age > to_age && return inv(survival(v, to_age, from_age, dd))
     T = _survival_type(v, from_age, to_age)
     # the survival over the whole ages, times the partial years before and after them
@@ -285,13 +285,14 @@ function decrement_partial_year(v, from_age, to_age, dd::UniformDeaths)
 end
 
 function decrement_partial_year(v, from_age, to_age, dd::ConstantForce)
-    return 1 - (1 - v[floor(Int, from_age)])^(to_age - from_age)
+    return _decrement_piece(v,from_age,to_age,ConstantForce())
 end
 
 function decrement_partial_year(v, from_age, to_age, dd::Balducci)
     x = floor(Int, from_age)
     q = v[x]
     s, t = from_age - x, to_age - x
+    !iszero(s) && isone(q) && throw(DomainError(from_age,"cannot condition after certain death"))
     return q * (t - s) / (1 - q + t * q)
 end
 
@@ -326,8 +327,8 @@ The decrement is accumulated directly (``d \\leftarrow q + d(1 - q)``) rather th
 
 A type that defines only `survival` gets `decrement` as `1 - survival`; define `decrement` too where that complement would lose precision.
 """
-decrement(v::AbstractArray, to_age) = decrement(v, firstindex(v), to_age)
-decrement(v::AbstractArray, to_age, dd::DeathDistribution) = decrement(v, firstindex(v), to_age, dd)
+decrement(v::AbstractVector, to_age) = decrement(v, firstindex(v), to_age)
+decrement(v::AbstractVector, to_age, dd::DeathDistribution) = decrement(v, firstindex(v), to_age, dd)
 
 # the extension contract: a type that defines `survival` has the complementary `decrement`
 decrement(v, args...) = 1 - survival(v, args...)
@@ -345,12 +346,12 @@ _accumulate_decrement(d, q) = muladd(d, 1 - q, q)
 # to zero once d rounds to one, although S (say 2^-60) is representable.
 _reverse_decrement(v, args...) = -decrement(v, args...) / survival(v, args...)
 
-function decrement(v::AbstractArray, from_age::Int, to_age::Int)
+function decrement(v::AbstractVector, from_age::Int, to_age::Int)
     from_age > to_age && return _reverse_decrement(v, to_age, from_age)
     return @views reduce(_accumulate_decrement, v[from_age:(to_age-1)], init = zero(_rate_type(v)))
 end
 
-function decrement(v::AbstractArray, from_age, to_age, dd::DeathDistribution)
+function decrement(v::AbstractVector, from_age, to_age, dd::DeathDistribution)
     from_age > to_age && return _reverse_decrement(v, to_age, from_age, dd)
     T = _survival_type(v, from_age, to_age)
     from_age == to_age && return zero(T)
@@ -367,7 +368,29 @@ end
 # constant force is written as -expm1((t - s)·log1p(-q)), since 1 - (1 - q)^(t - s) rounds a
 # small rate away. (`survival` keeps `1 - decrement_partial_year`, so its values are unchanged.)
 _decrement_piece(v, from_age, to_age, dd::DeathDistribution) = decrement_partial_year(v, from_age, to_age, dd)
-_decrement_piece(v, from_age, to_age, ::ConstantForce) = -expm1((to_age - from_age) * log1p(-v[floor(Int, from_age)]))
+function _decrement_piece(v, from_age, to_age, ::ConstantForce)
+    q = v[floor(Int,from_age)]
+    if isone(q)
+        isinteger(from_age) || throw(DomainError(from_age,"cannot condition after certain death"))
+        return one(q)
+    end
+    -expm1((to_age-from_age)*log1p(-q))
+end
+
+"""Conditional survival and direct death probability over a forward interval, in one pass."""
+function survival_decrement(v::AbstractVector, a, b, dist::DeathDistribution=UniformDeaths())
+    a<=b || throw(DomainError((a,b),"expected a forward interval"))
+    T = _survival_type(v,a,b)
+    p,d = one(T),zero(T)
+    a==b && return (p,d)
+    for x in floor(Int,a):ceil(Int,b)-1
+        left,right = max(x,a),min(x+1,b)
+        q = left==x && right==x+1 ? v[x] : _decrement_piece(v,left,right,dist)
+        d = muladd(p,q,d)
+        p *= 1-q
+    end
+    return (p,d)
+end
 
 """
     omega(x)

@@ -38,19 +38,32 @@ julia> curtate_life_expectancy(qs, 3)
 0.0
 ```
 """
-function curtate_life_expectancy(table::AbstractArray, age::Integer)
-    # sum of the survival probabilities to each later whole age, accumulated in a single pass
-    # rather than recomputed from `age` each time. `table[age]` is read first, so an age outside
-    # the table is a BoundsError rather than an empty sum. The sum starts from the rates' numeric
-    # type, not from `p`, whose rate can be `missing` at the last age.
-    p = one(_rate_type(table)) * (1 - table[age])
-    s = zero(_rate_type(table))
-    for a in (age + 1):lastindex(table)
-        s += p
-        p *= 1 - table[a]
+function curtate_life_expectancy(table::AbstractVector, age::Integer; through_age=nothing)
+    stop = _endpoint(table,age,through_age)
+    p = one(_rate_type(table))
+    e = zero(p)
+    for a in age:ceil(Int,stop)-1
+        q = _checked_rate(table,a)
+        isone(q) && return e
+        p *= 1-q
+        a+1<=stop && (e += p)
     end
-    return s
+    isnothing(through_age) && _incomplete(age,p,stop,:curtate_life_expectancy)
+    e
 end
+function _endpoint(table,age,through)
+    firstindex(table)<=age<lastindex(table)+1 || throw(BoundsError(table,age))
+    stop = something(through,lastindex(table)+1)
+    age<=stop<=lastindex(table)+1 || throw(DomainError(stop,"outside table support"))
+    stop
+end
+function _checked_rate(v,a)
+    q = v[a]
+    !ismissing(q) && 0<=q<=1 || throw(DomainError(q,"invalid rate at age $a"))
+    q
+end
+_incomplete(age,p,stop,f) = throw(DomainError(stop,
+    "surviving share $p at the end of coverage. For a temporary expectation use $f(q, $age; through_age=$stop)"))
 
 # the type of a law's survival values from `age`
 _expectancy_type(m::ParametricMortality, age) = typeof(survival(m, age, age))
@@ -134,20 +147,19 @@ julia> complete_life_expectancy(qs, 0.5, ConstantForce())
 1.7198453593325438
 ```
 """
-function complete_life_expectancy(table::AbstractArray, age::Real, dist::DeathDistribution = UniformDeaths())
-    # past the last age the loop below is empty, and the year containing an age just past it
-    # has a rate, so the age is checked against the table
-    firstindex(table) <= age <= lastindex(table) || throw(BoundsError(table, age))
-    # the integral of survival from `age` over each year of age, in which survival is smooth,
-    # times `p`, the survival from `age` to the start of that year
-    T = _survival_type(table, age, float(age))
+function complete_life_expectancy(table::AbstractVector, age::Real, dist::DeathDistribution=UniformDeaths(); through_age=nothing)
+    stop = _endpoint(table,age,through_age)
+    T = _survival_type(table,age,float(age))
     e, p = zero(T), one(T)
-    for to in (floor(Int, age) + 1):lastindex(table)
-        from = max(age, oftype(age, to - 1))
-        e += p * quadgk(u -> survival(table, from, u, dist), from, to)[1]
-        p *= survival(table, from, to, dist)
+    for x in floor(Int,age):ceil(Int,stop)-1
+        q = _checked_rate(table,x)
+        left,right = max(T(age),T(x)),min(T(stop),T(x+1))
+        e += p * T(quadgk(u -> survival(table,left,u,dist),left,right)[1])
+        isone(q) && right==x+1 && return e
+        p *= survival(table,left,right,dist)
     end
-    return e
+    isnothing(through_age) && _incomplete(age,p,stop,:complete_life_expectancy)
+    e
 end
 
 function complete_life_expectancy(

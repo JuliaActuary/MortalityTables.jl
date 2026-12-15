@@ -166,7 +166,7 @@ end
 
 @testset "CSV equality" begin
     @testset "CSV and XTbML equality: $id" for id in [17,428,1152,3302]
-        xtbml = MortalityTables.readXTbML(joinpath(soa_tbl_dir, "t$id.xml"))
+        xtbml = MortalityTables.table(id)
         csv = MortalityTable(CSV.File(joinpath(tbl_dir_test, "t$id.csv"), header=false, silencewarnings=true))
         
         @test xtbml.ultimate == csv.ultimate
