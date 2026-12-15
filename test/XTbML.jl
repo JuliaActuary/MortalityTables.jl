@@ -3,14 +3,14 @@
 # that horizon must be blanks, and the original block still retains them.
 function check_assembly(t, raw, recipe)
     info = MortalityTables.tableinfo(t)
-    for (n,role,divisor,offset) in recipe.blocks
+    for (n,role,divisor,offset,sign) in recipe.blocks
         b = raw.blocks[n]
         region = role == :values && t isa MortalityTable ? :ultimate : role
         axs = MortalityTables._axes(t, region)
         names = map(a -> a.name, axs)
         for i in CartesianIndices(b.values)
-            labels = ntuple(j -> b.labels[j][i[j]] + (j == 2 ? offset : 0), length(names))
-            value = b.values[i] / divisor
+            labels = ntuple(j -> j > length(b.labels) ? 1 : b.labels[j][i[j]] + (j == 2 ? offset : 0), length(names))
+            value = sign * b.values[i] / divisor
             if region == :select && t isa MortalityTable && !(t.select isa MortalityTables.GroupedRows)
                 x,d = labels
                 if x+d-1 > lastindex(t.select[x])
