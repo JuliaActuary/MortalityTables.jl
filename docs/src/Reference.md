@@ -96,7 +96,7 @@ Balducci
 
 ## Project and convert
 
-In these projections `through_age` specifies the **last rate label**. A projection through 77 supplies the year ending at 78. See [Mortality improvement](improvement.md).
+In these projections `last_age` is the last rate label to include. A projection with `last_age=77` supplies the year ending at 78. See [Mortality improvement](improvement.md).
 
 ```@docs
 improve

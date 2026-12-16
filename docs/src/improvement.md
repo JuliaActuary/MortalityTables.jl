@@ -75,14 +75,14 @@ On these assumptions the period expectation is 19.90 years and the cohort expect
 The last MP-2021 column is 2037. Our retiree is 77 then. The published rule repeats the **improvement rate** for each age after 2037, so mortality can keep changing. To forbid any extrapolation, pass `extrapolation=:error` and limit the projection to the ages covered.
 
 ```@example pension
-limited = MT.cohort(base, mp; age=65, year=2025, through_age=77,
+limited = MT.cohort(base, mp; age=65, year=2025, last_age=77,
                     extrapolation=:error)
 @assert lastindex(limited.ultimate) == 77 # hide
 @assert limited.ultimate[77] ≈ generation.ultimate[77] # hide
 MT.complete_life_expectancy(limited.ultimate, 65; through_age=78)
 ```
 
-In a **projection**, `through_age=77` includes the rate at 77. In an **expectation**, `through_age=78` stops on the 78th birthday. Together they include the entire year of age 77.
+In a projection, `last_age=77` includes the rate at 77. In an expectation, `through_age=78` stops on the 78th birthday. Together they include the entire year of age 77.
 
 The MP scales from 2014 through 2021 apply the first row to ages 0 through 20. Their last columns repeat under the default `extrapolation=:source`. CIA MI-2017 scales 61021 and 61022 stop at 2033. Since no extension rule has been verified, both projection functions reject later years on these scales.
 
@@ -90,6 +90,6 @@ The MP scales from 2014 through 2021 apply the first row to ages 0 through 20. T
 
 - For a table without a recorded base year, supply `base_year`. A year that contradicts the table raises an error. Projecting a period table updates its base year, so another projection starts from there. A cohort already assigns different years to different ages and cannot be projected again with `improve`.
 - For a select table, pass the original `issue_age` to `cohort` along with the current `age` and `year`. Selection runs from issue and improvement runs from the base year. For grouped issue ages, work with a single cohort so you can supply the actual age at issue.
-- To extract rates from the resulting cohort, give `rates` the calendar year matching the starting age. For our retiree, `MT.rates(generation; issue_age=66, issue_year=2026)` starts one year after retirement.
+- To extract rates from the resulting cohort, give `rates` the starting age. For our retiree, `MT.rates(generation; issue_age=66)` starts in 2026, one year after retirement. The cohort fixes the calendar year, so `issue_year` is optional and a conflicting year raises an error.
 
 See [Your own tables and files](inputs.md) for constructing a scale and [the API reference](Reference.md) for all projection options.

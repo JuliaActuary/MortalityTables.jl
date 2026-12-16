@@ -345,8 +345,9 @@ at `issue_age`. For mortality the default extends to the end of coverage. For a
 `DecrementTable` give a positive integer `years`. The returned vector carries no
 event or probability basis, so keep the component's interpretation separately.
 
-Pass `issue_year` for a calendar-year axis or a cohort. For a cohort the year must
-match the starting age. Selection and band options follow [`locate`](@ref).
+Pass `issue_year` for a calendar-year axis. A cohort fixes the year for each
+starting age, so `issue_year` is optional there and a conflicting year raises an
+error. Selection and band options follow [`locate`](@ref).
 Missing, nonfinite or out-of-range rates on the requested path raise a `DomainError`.
 """
 function rates(
@@ -359,8 +360,10 @@ function rates(
     issue_age isa Integer && issue_age >= 0 || throw(ArgumentError("invalid issue_age"))
     isnothing(issue_year) || issue_year isa Integer || throw(ArgumentError("invalid issue_year"))
     if info.time_basis == TimeBasis.Cohort
-        issue_year == info.base_year + issue_age - info.anchor_age ||
-            throw(ArgumentError("cohort requires matching issue_year"))
+        cohort_year = info.base_year + issue_age - info.anchor_age
+        issue_year = something(issue_year, cohort_year)
+        issue_year == cohort_year ||
+            throw(ArgumentError("issue_year $issue_year conflicts with the cohort, which is aged $issue_age in $cohort_year"))
     end
     if t isa MortalityTable && all(_exact, info.axes)
         if select && t isa SelectUltimateTable && !(t.select isa GroupedRows)

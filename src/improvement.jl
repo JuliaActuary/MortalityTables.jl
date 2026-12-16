@@ -45,27 +45,27 @@ function _projection_info(base, scale, op, params; kwargs...)
 end
 
 """
-    improve(base, scale; year, base_year=nothing, through_age=nothing,
+    improve(base, scale; year, base_year=nothing, last_age=nothing,
             extrapolation=:source)
 
 Return a mortality period table for `year`. Apply the scale at fixed attained
 ages from `base_year + 1` through `year`. Give `base_year` if the base is undated.
 The target cannot precede it. A supplied year must agree with the recorded origin.
 
-For an ultimate table, `through_age` is the last rate label to include. For
+For an ultimate table, `last_age` is the last rate label to include. For
 select tables use the full range of exact issue ages or project one cohort.
 `extrapolation=:source` follows the scale's stated rule. Use `:error` to
 reject every year beyond the last column.
 """
-function improve(base::MortalityTable, scale::ImprovementScale; year, base_year = nothing, through_age = nothing, extrapolation = :source)
+function improve(base::MortalityTable, scale::ImprovementScale; year, base_year = nothing, last_age = nothing, extrapolation = :source)
     by = _projection_year(base, scale, base_year, year, extrapolation)
-    stop = something(through_age, lastindex(base.ultimate))
+    stop = something(last_age, lastindex(base.ultimate))
     firstindex(base.ultimate) <= stop <= lastindex(base.ultimate) || throw(BoundsError(base.ultimate, stop))
     base isa SelectUltimateTable && stop != lastindex(base.ultimate) && throw(ArgumentError("truncate a single cohort instead"))
     axs = tableinfo(base).axes
     stop == lastindex(base.ultimate) || (axs = (TableAxis(:attained_age, firstindex(base.ultimate):stop),))
     md = _projection_info(
-        base, scale, :improve, (; base_year = by, year, extrapolation, through_age); axes = axs,
+        base, scale, :improve, (; base_year = by, year, extrapolation, last_age); axes = axs,
         base_year = year, time_basis = TimeBasis.Period
     )
     function projectrow(row)
@@ -89,29 +89,29 @@ end
 
 """
     cohort(base, scale; age, year, issue_age=nothing, base_year=nothing,
-           through_age=nothing, extrapolation=:source, allow_open_band=false)
+           last_age=nothing, extrapolation=:source, allow_open_band=false)
 
 Return an `UltimateTable` for a life aged `age` in `year`. At age `age + k` use
-the rate projected to `year + k`. Include the rate labelled `through_age`,
+the rate projected to `year + k`. Include the rate labelled `last_age`,
 defaulting to the end of the row. Supply the original `issue_age` for a select
 table. Other options follow [`improve`](@ref) and [`locate`](@ref).
 """
 function cohort(
         base::MortalityTable, scale::ImprovementScale; age, year, issue_age = nothing,
-        base_year = nothing, through_age = nothing, extrapolation = :source, allow_open_band = false
+        base_year = nothing, last_age = nothing, extrapolation = :source, allow_open_band = false
     )
     by = _projection_year(base, scale, base_year, year, extrapolation)
     base isa SelectUltimateTable && isnothing(issue_age) && throw(ArgumentError("supply issue_age"))
     x = something(issue_age, age)
-    lastage = something(through_age, covered_through(base; issue_age = x) - 1)
-    x <= age <= lastage || throw(ArgumentError("invalid cohort ages"))
-    q = map(age:lastage) do a
+    stop = something(last_age, covered_through(base; issue_age = x) - 1)
+    x <= age <= stop || throw(ArgumentError("invalid cohort ages"))
+    q = map(age:stop) do a
         c = locate(base, (issue_age = x, attained_age = a); allow_open_band)
         _improved_rate(base[c], scale, a, by, year + a - age, extrapolation)
     end
     md = _projection_info(
-        base, scale, :cohort, (; base_year = by, age, year, issue_age, through_age = lastage, extrapolation, allow_open_band);
-        axes = (TableAxis(:attained_age, age:lastage),), base_year = year, anchor_age = age, time_basis = TimeBasis.Cohort
+        base, scale, :cohort, (; base_year = by, age, year, issue_age, last_age = stop, extrapolation, allow_open_band);
+        axes = (TableAxis(:attained_age, age:stop),), base_year = year, anchor_age = age, time_basis = TimeBasis.Cohort
     )
     return MortalityTable(OffsetArray(q, age - 1); metadata = md)
 end

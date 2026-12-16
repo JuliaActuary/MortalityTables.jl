@@ -164,11 +164,16 @@ end
         @test MT.locate(mp, (attained_age = 21, calendar_year = 2025)).values.attained_age == 21
         p = MT.improve(b, mp; year = 2025)
         @test p.ultimate[18] ≈ b.ultimate[18] * prod(1 - mp[attained_age = 20, calendar_year = y] for y in 2013:2025)
-        @test MT.cohort(b, mp; age = 18, year = 2025, through_age = 18).ultimate[18] ≈ p.ultimate[18]
+        @test MT.cohort(b, mp; age = 18, year = 2025, last_age = 18).ultimate[18] ≈ p.ultimate[18]
         @test MT.improve(b, mp; year = stop + 1).ultimate[18] ≈
             MT.improve(b, mp; year = stop).ultimate[18] * (1 - mp[attained_age = 20, calendar_year = stop])
         @test_throws KeyError MT.improve(b, mp; year = stop + 1, extrapolation = :error)
     end
+    generation = MT.cohort(b, MT.table(3611); age = 65, year = 2025)
+    q = MT.rates(generation; issue_age = 66)
+    @test q == MT.rates(generation; issue_age = 66, issue_year = 2026)
+    @test firstindex(q) == 66 && q[66] == generation.ultimate[66]
+    @test_throws "aged 66 in 2026" MT.rates(generation; issue_age = 66, issue_year = 2025)
     for id in (2798, 2799)
         s = MT.table(id)
         @test MT.improve(b, s; year = 2031).ultimate[60] ≈
