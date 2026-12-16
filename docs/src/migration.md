@@ -33,7 +33,15 @@ chosen = reduce(vcat, mortality_components.([1118, 1701, 3142]))
 [(c.id, c.key) for c in chosen]
 ```
 
-Of the 1,729 previously readable files with mortality-related content codes, 1,696 still give mortality tables. Another 32 now give `DataTable`, including six composite benefit series. Table 950 describes remarriage. Check the [release notes](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/NEWS.md) for the IDs and the [file-by-file comparison](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/data/migration.tsv) for your own tables.
+Of the 1,729 previously readable files with mortality-related content codes, 1,696 still give mortality tables. Another 32 now give `DataTable` and table 950 gives remarriage rates. These are the files to check if your code loads them as mortality.
+
+| Tables | What they return now |
+|:---|:---|
+| 451–456 | `DataTable`. The benefit cost combines death with waiver of premium for disability. |
+| 855, 860–862, 2361–2363, 2718, 2745–2746, 2755–2756, 2759–2760, 2763–2764, 2817, 2827, 2829, 2831, 2835, 2855, 2914–2915, 3139–3140 | `DataTable`. The file holds another measure, or its layout or basis is unclear. `MT.tableinfo(id)` shows the measure and any notes. |
+| 950 | `DecrementTable` of remarriage probabilities. |
+
+The [file-by-file comparison](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/data/migration.tsv) covers every other file.
 
 ## Match the actual issue age
 
@@ -114,6 +122,6 @@ Two rates also changed in value. If you're reconciling the shifted series, these
 | 3602 | 0.09391001 | 0.09391 |
 | 3604 | 0.09858001 | 0.09858 |
 
-The SOA also changed the age-20 amount in 2843 from 512 to 5.12. The older names of 987 and 991 still work.
+The SOA also changed the age-20 amount in 2843 from 512 to 5.12. Tables 2, 4 and 7 now end with a rate slightly above one (1.00002, 1.00008 and 1.0000009). The older names of 987 and 991 still work.
 
 The [catalogue guide](Tables.md) explains which classifications still need review. Keep a record of the ID, component key, source and any adjustments when reconciling production results.
