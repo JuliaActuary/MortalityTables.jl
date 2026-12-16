@@ -1,4 +1,4 @@
-using Documenter, MortalityTables
+using Documenter, DocumenterCodeBlocks, MortalityTables
 
 makedocs(;
     modules=[MortalityTables],
@@ -14,6 +14,7 @@ makedocs(;
         ],
         "Reference" => "Reference.md",
     ],
+    plugins=[CodeBlocks()],
     repo=Remotes.GitHub("JuliaActuary", "MortalityTables.jl"),
     sitename="MortalityTables.jl",
     authors="Alec Loudenback"
