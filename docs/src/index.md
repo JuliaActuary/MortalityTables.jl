@@ -18,6 +18,8 @@ A Julia package for working with MortalityTables. Has:
 - Friendly syntax and flexible usage
 - Extensive set of parametric mortality models.
 
+See [Design and internals](design.md) for how a published cell becomes a rate for a particular life, and why those two lookups can differ.
+
 ## On this Page:
 ```@contents
 Pages = ["index.md"]

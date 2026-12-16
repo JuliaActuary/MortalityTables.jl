@@ -11,8 +11,8 @@ makedocs(;
             "Tables" => "Tables.md",
             "Parametric Models" => "ParametricMortalityModels.md",
             "Comparison Tool" => "ComparisonTool.md",
-            "Package Design" => "design.md",
         ],
+        "Design and internals" => "design.md",
         "Reference" => "Reference.md",
     ],
     repo=Remotes.GitHub("JuliaActuary", "MortalityTables.jl"),
@@ -21,5 +21,6 @@ makedocs(;
 )
 
 deploydocs(;
-    repo="github.com/JuliaActuary/MortalityTables.jl"
+    repo="github.com/JuliaActuary/MortalityTables.jl",
+    push_preview=true
 )
