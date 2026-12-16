@@ -1,24 +1,15 @@
 """
     UltimateMortality(vector; start_age=0)
 
-Given a vector of rates, returns an `OffsetArray` that is indexed by attained age.
+Give the first entry age `start_age` and the remaining entries consecutive attained ages.
+This wraps the input vector without copying it, so edits to the input also change the rates.
+Use `start_age` even for a vector whose first meaningful age is 1.
 
-Any `AbstractVector` is accepted (a `Vector`, a range, a `view`, or a vector containing `missing`); the input is wrapped without copying.
+```jldoctest
+julia> rates = UltimateMortality([0.01, 0.02]; start_age=65);
 
-Give the optional keyword argument to start the indexing at an age other than zero.
-
-# Examples
-```julia-repl
-julia> m = UltimateMortality([0.1,0.3,0.6,1]);
-
-julia> m[0]
-0.1
-
-julia> m = UltimateMortality([0.1,0.3,0.6,1], start_age = 18);
-
-julia> m[18]
-0.1
-
+julia> rates[66]
+0.02
 ```
 """
 function UltimateMortality(v::AbstractVector; start_age = 0)
@@ -30,30 +21,12 @@ end
 """
     SelectMortality(select, ultimate; start_age=0)
 
-Given a matrix of rates, where each row holds the select rates for one issue age, creates an `OffsetArray` that is indexed by issue age, containing a vector of rates indexed by attained age. The ultimate mortality vector is used for rates in the post-select period.
+Build a vector of rows indexed by issue age, beginning at `start_age`. Matrix columns
+give select durations starting at one. Each row is indexed by attained age and
+continues with the corresponding `ultimate` rates after its last select duration.
 
-Give the optional keyword argument to start the indexing at an age other than zero.
-
-# Examples
-``` 
-julia> ult = UltimateMortality([x / 100 for x in 0:100]);
-
-julia> matrix = rand(50,10); # represents random(!) mortality rates with a select period of 10 years
-
-julia> sel = SelectMortality(matrix,ult,start_age=0);
-
-julia> sel[0] # the mortality vector for a select life with issue age 0
- 0.12858960119349439
- 0.1172480189376135
- 0.8237661916705163
- ⋮
- 0.98
- 0.99
- 1.0
-
-julia> sel[0][95] # the mortality rate for a life age 95, that was issued at age 0
-0.95
-```
+To retain the select boundary in a table, pass the matrix directly to
+[`MortalityTable`](@ref). Preassembled rows alone do not identify that boundary.
 """
 function SelectMortality(select, ultimate; start_age = 0)
     # iterate down the rows (issue ages)
@@ -76,31 +49,27 @@ end
 
 
 """
-    MortalityTable(ultimate)
-    MortalityTable(select, ultimate)
-    MortalityTable(select, ultimate; metadata::TableMetaData)
+    MortalityTable(ultimate; metadata=TableMetaData())
+    MortalityTable(select::AbstractMatrix, ultimate; start_age=0, metadata=TableMetaData())
+    MortalityTable(rows, ultimate; metadata=TableMetaData())
+    MortalityTable(raw::RawTable)
 
-Constructs a container object which can hold either:
-- ultimate-only rates (an `UltimateTable`)
-- select and ultimate rates (a `SelectUltimateTable`)
+Construct an `UltimateTable` or `SelectUltimateTable` of annual all-cause death
+probabilities per one. Supply an ultimate vector indexed by attained age. For
+a matrix, `start_age` is the issue age in the first row and the columns represent
+durations beginning at one. The `rows` form accepts preassembled select rows.
 
-Also pass a keyword argument `metadata=TableMetaData(...)` to store relevant information (source, notes, etc) about the table itself.
+For raw data you are declaring the units and meaning. Supply consecutive ultimate
+ages, optionally preceded by a select block with consecutive issue ages and
+durations starting at one. No catalogue rules are applied.
 
-# Examples
-```julia
-# first construct the underlying data
-ult = UltimateMortality([x / 100 for x in 0:100]);
-matrix = rand(50,10); # random(!) rates for issue ages 0 to 49, with a select period of 10 years
-sel = SelectMortality(matrix,ult,start_age=0);
+```jldoctest
+julia> u = UltimateMortality([0.04, 0.06]; start_age=62);
 
-table = MortalityTable(sel,ult)
+julia> t = MortalityTable([0.01 0.02; 0.02 0.03], u; start_age=60);
 
-# can now get rates, indexed by attained age:
-
-table.select[10] # the vector of rates for a risk issued select at age 10 
-
-table.ultimate[99] # 0.99
-
+julia> (t.select[60][62], t.select[61][62])
+(0.04, 0.03)
 ```
 """
 abstract type MortalityTable <: ActuarialTable end

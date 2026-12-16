@@ -5,8 +5,10 @@
 The curtate expectation of life at `age`: the expected number of whole years lived after `age`,
 ``e_x = \\sum_{k \\ge 1} {}_kp_x``, where ``{}_kp_x`` is `survival(m, age, age + k)`.
 
-For a vector of rates, `age` is a whole age in the table. Use the final covered year too. Supply an exact endpoint `through_age` to compute a temporary expectation when the table ends with survivors. An age outside
-the table is a `BoundsError`.
+For a vector of rates, `age` is a whole age in the table. The last rate covers the year ending at
+`lastindex(rates) + 1`. Supply `through_age` to count completed years up to that
+endpoint or an earlier one. A full expectation requires a rate of one along the path.
+A starting age outside the table raises a `BoundsError`.
 
 For a parametric law, `age` is any real age up to `omega(law)`. An age past `omega` is a
 `DomainError`.
@@ -27,7 +29,7 @@ zero), or an `ArgumentError` names the one that is not.
 See also [`complete_life_expectancy`](@ref).
 
 # Examples
-```julia-repl
+```jldoctest
 julia> qs = UltimateMortality([0.1, 0.3, 0.6, 1]);
 
 julia> curtate_life_expectancy(qs, 0) # 0.9 + 0.9 * 0.7 + 0.9 * 0.7 * 0.4
@@ -118,7 +120,10 @@ The complete expectation of life at `age`: the expected remaining lifetime,
 
 For a vector of rates, survival within each year of age follows the `DeathDistribution` `dist`,
 and survival is integrated one year of age at a time. A fractional `age` conditions on survival
-to `age`, as `survival` does. The integral includes the last covered interval. With surviving mass at its end, specify an exact endpoint using `through_age`. An age outside the table is a `BoundsError`.
+to `age`, as `survival` does. The integral includes the last covered interval.
+Use `through_age` for a temporary expectation ending at that exact age, including a
+fractional age. The full expectation requires a rate of one along the path. A starting
+age outside the table raises a `BoundsError`.
 
 For a parametric law, survival is integrated with QuadGK up to `omega(law)`. `dist` is accepted
 and ignored, since a law is continuous. With a finite `omega`, survival left at `omega` counts as
@@ -135,14 +140,14 @@ slowly, or the integral may need a larger `maxevals`.
 See also [`curtate_life_expectancy`](@ref).
 
 # Examples
-```julia-repl
+```jldoctest
 julia> qs = UltimateMortality([0.1, 0.3, 0.6, 1]);
 
-julia> complete_life_expectancy(qs, 0) # 0.95 + 0.9 * 0.85 + 0.9 * 0.7 * 0.7
-2.156
+julia> complete_life_expectancy(qs, 0) # 0.95 + 0.9 * 0.85 + 0.9 * 0.7 * 0.7 + 0.9 * 0.7 * 0.4 * 0.5
+2.282
 
-julia> complete_life_expectancy(qs, 0.5, ConstantForce())
-1.7198453593325438
+julia> round(complete_life_expectancy(qs, 0.5, ConstantForce()); digits=6)
+1.719845
 ```
 """
 function complete_life_expectancy(table::AbstractVector, age::Real, dist::DeathDistribution=UniformDeaths(); through_age=nothing)

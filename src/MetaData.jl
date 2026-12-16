@@ -1,38 +1,14 @@
 """
-    TableMetaData(kwargs...)
+    TableMetaData(; name, id, provider, reference, content_type, description,
+                    comments, source_path, info)
 
-Has the following fields, which default to `nothing` if not specified with a keyword:
-- `name` - a name for the table
-- `id` - if a mort.SOA.org sourced table, will be the identifying table ID
-- `provider` - Where the rates came from
-- `reference` - Source for more info on table
-- `content_type`
-- `description`
-- `comments`
-- `source_path`
-- `info` holds the table interpretation for one component
+Keep the source description on a table. Every field is optional and defaults to
+`nothing`. The first eight fields hold text. `info` holds the interpretation of
+one component. Use `MortalityTables.tableinfo(t)` to include the defaults for
+a hand-built mortality table. For a set, select a component first.
 
-When you call a `MortalityTable` interactively, it will nicely print this summary information.
-
-# Example content from mort.SOA.org:
-
-- **Table Identity**: 1076
-- **Provider Domain**: actuary.org
-- **Provider Name**: American Academy of Actuaries
-- **Table Reference**: Tillinghast, “American Council of Life Insurers: Preferred Version of 2001 CSO Mortality Tables”, ...
-- **Content Type**: CSO/CET
-- **Table Name**: 2001 CSO Super Preferred Select and Ultimate - Male Nonsmoker, ANB
-- **Table Description**: 2001 Commissioners Standard Ordinary (CSO) Super Preferred Select and Ultimate Table – Male Nonsmoker. Basis: Age Nearest Birthday. Minimum Select Age: 0. Maximum Select Age: 99. Minimum Ultimate Age: 16. Maximum Ultimate Age: 120
-- **Comments**: Study Data: A preferred version of the 2001 Commissioners Standard Ordinary (CSO) table ...
-
-And the `source_path` would be: [https://mort.soa.org/ViewTable.aspx?&TableIdentity=1076](https://mort.soa.org/ViewTable.aspx?&TableIdentity=1076)
-
-# Example usage:
-```
-julia-repl> TableMetaData(name="My Table Name")
-TableMetaData("My Table Name", nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing)
-```
-
+A local file can have the same `id` as a bundled table. This field alone does
+not establish a source or apply the catalogue's interpretation.
 """
 Base.@kwdef struct TableMetaData    
     name::Union{Nothing,String} = nothing

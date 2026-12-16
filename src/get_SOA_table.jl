@@ -97,7 +97,16 @@ function _raw(id)
         end
     end
 end
-"""Read a private copy of every published block, before normalization or interpretation."""
+"""
+    rawtable(id::Int)
+    rawtable(path::AbstractString)
+    rawtable(file::CSV.File)
+
+Read a bundled ID, local XTbML file or SOA-format CSV into a `RawTable`.
+Load CSV.jl first for the CSV method and use `header=false`. Strings are paths.
+Each block's `values` array uses positions in its `labels`, before scaling or
+duration adjustments. A published blank is `missing`.
+"""
 rawtable(id::Int) = deepcopy(_raw(id))
 
 function _normalize(block, divisor, sign = 1)
@@ -232,7 +241,15 @@ function _component(raw, r)
     return DataTable(values, md)
 end
 
-"""Load a classified table by SOA id or unambiguous name. Each call owns its arrays."""
+"""
+    table(key)
+    table(T, key)
+
+Load by integer SOA ID or exact, unambiguous name. Each call owns its arrays.
+The optional type `T` requests a supported interpretation of that type and
+raises an `ArgumentError` if there is none. It does not convert the numbers
+into another measure. `get_SOA_table` is the exported alias.
+"""
 function table(id::Int)
     raw = _raw(id)
     rr = _REGISTRY[id]
@@ -271,7 +288,15 @@ function _external(raw)
     end
     return length(tables) == 1 ? last(only(tables)) : TableSet(tables, raw.metadata)
 end
-"""Load XML files keyed by relative path. External files retain an unresolved interpretation."""
+"""
+    read_tables()
+    read_tables(dir)
+
+Return a dictionary keyed by relative path. Without a directory this loads the
+classified catalogue under filenames such as `"t1118.xml"`. With a directory it
+reads files ending in `.xml` recursively, skipping filenames beginning with a dot.
+Each external block remains unresolved because no registry entry identifies it.
+"""
 function read_tables(dir = nothing)
     isnothing(dir) && return Dict{String, ActuarialTable}("t$id.xml" => table(id) for id in keys(_REGISTRY))
     return Dict{String, ActuarialTable}(

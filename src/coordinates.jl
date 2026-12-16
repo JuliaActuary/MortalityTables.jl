@@ -147,7 +147,17 @@ function Base.getindex(t::Union{MortalityTable, ValueTable}, cell::NamedTuple)
     throw(ArgumentError("unknown region $region"))
 end
 
-"""Return the published region and labels for actual, one-based policy coordinates."""
+"""
+    locate(t, actual::NamedTuple; select=true, allow_open_band=false)
+
+Translate actual policy coordinates into a region and labels. Read the value
+with `t[locate(t, actual)]`. For a select policy give `issue_age` and either
+`duration` (starting at 1) or `attained_age`. If both are given they must agree.
+Use `select=false` to request ultimate rates. Supply other required axes by name.
+
+Coverage must be known. Set `allow_open_band=true` to use a documented open band
+beyond its label. This does not extrapolate a closed band.
+"""
 function locate(t::ActuarialTable, actual::NamedTuple; select = true, allow_open_band = false)
     axs = tableinfo(t).axes
     all(
@@ -226,7 +236,13 @@ function rawvalues(t::SelectUltimateTable; issue_age = nothing, region = nothing
     return t.select[issue_age]
 end
 
-"""Exclusive covered age. This endpoint makes no assertion about extinction."""
+"""
+    covered_through(t::MortalityTable; issue_age, select=true)
+
+Return the endpoint of the last interval in the selected row or ultimate vector.
+This describes the available age range. Use `rates` to validate the cells on a
+particular path and `omega` for the final label of a shortened vector.
+"""
 function covered_through(t::MortalityTable; issue_age, select = true)
     if select && t isa SelectUltimateTable && !(t.select isa GroupedRows)
         checkbounds(Bool, t.select, issue_age) || _unsupported(t, :issue_age, issue_age, axes(t.select, 1))
@@ -237,7 +253,19 @@ function covered_through(t::MortalityTable; issue_age, select = true)
     return lastindex(t.ultimate) + 1
 end
 
-"""Extract an owned vector indexed by attained age for the requested policy path."""
+"""
+    rates(t; issue_age, issue_year=nothing, years=nothing,
+          select=true, allow_open_band=false)
+
+Return a checked copy of annual probabilities indexed by attained age starting
+at `issue_age`. For mortality the default extends to the end of coverage. For a
+`DecrementTable` give a positive integer `years`. The returned vector carries no
+event or probability basis, so keep the component's interpretation separately.
+
+Pass `issue_year` for a calendar-year axis or a cohort. For a cohort the year must
+match the starting age. Selection and band options follow [`locate`](@ref).
+Missing, nonfinite or out-of-range rates on the requested path raise a `DomainError`.
+"""
 function rates(
         t::Union{MortalityTable, DecrementTable}; issue_age, issue_year = nothing,
         years = nothing, select = true, allow_open_band = false

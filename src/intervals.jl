@@ -1,36 +1,33 @@
 """
-    survival(mortality_vector,to_age)
-    survival(mortality_vector,from_age,to_age)
+    survival(v, [from_age,] to_age)
+    survival(v, [from_age,] to_age, distribution::DeathDistribution)
+    survival(law, [from_age,] to_age)
 
-Returns the survival through attained age `to_age`. The start of the calculation is either the start of the vector, or attained_age `from_age`. `from_age` and `to_age` need to be Integers. Add a DeathDistribution as the last argument to handle floating point and non-whole ages:
+Return survival from `from_age` to `to_age`. For a vector `v`, omit the starting age
+to start at `firstindex(v)`. Supply whole ages as `Int` or pass a distribution
+for fractional ages. A continuous law starts at zero by default and ignores
+an optional distribution.
 
-    survival(mortality_vector,to_age,::DeathDistribution)
-    survival(mortality_vector,from_age,to_age,::DeathDistribution)
+For a fractional starting age, condition on reaching it. Constant force and
+Balducci cannot condition partway through a year with certain death. A positive
+interval starting there raises a `DomainError`.
 
-Survival from a fractional `from_age` is conditional on surviving to `from_age`: it equals `survival(v, to_age, dd) / survival(v, from_age, dd)` under the same assumption, so survival over consecutive intervals multiplies. Where the assumption gives zero survival to a fractional `from_age` (after a rate of one under `ConstantForce` or `Balducci`) a positive interval raises a `DomainError`.
+Reversing the ages gives the reciprocal of forward survival. This factor can
+exceed one and gives `Inf` for zero forward survival. It projects expected counts
+backward. It cannot reconstruct observed deaths.
 
-When `to_age` is before `from_age`, the result is the reverse factor `1 / survival(v, to_age, from_age)`: the number expected alive at the earlier age for each life alive at the later one, as used to project a population backward or to accumulate with the benefit of survivorship. It is not a probability (it can exceed one, and the corresponding `decrement` is negative), and it is an expected-value back-calculation rather than a reconstruction of realized deaths. It is defined where the forward survival is positive; a zero forward survival gives `Inf`. With it, survival composes over any three ages whose factors are positive and representable: `survival(v, a, c) == survival(v, a, b) * survival(v, b, c)`, whatever their order. (A zero factor has no inverse: `0 * Inf` is not one.) Ages outside the table (such as a negative `to_age` for a table starting at zero) are a `BoundsError`.
+Whole-age calculations on floating-point vectors preserve the rate type, including
+for empty intervals. Fractional calculations promote with the ages. For an
+abstract element type such as `Real`, the empty-interval identity is `1.0`.
 
-Results have the numeric type of the rates, promoted with the ages' type for fractional ages, including the exact one of an empty interval: a `BigFloat` table gives `BigFloat` survival, and a `Float32` table gives `Float32` survival at whole ages. A vector whose element type doesn't name the rates' number type (such as `Any`, `Real`, or `Missing` for a column with no rates) has `Float64` identities, as in version 2: an empty interval gives `1.0`, and a nonempty result takes the type its rates' arithmetic gives. Use a concretely typed vector for type-consistent and fast results.
+```jldoctest
+julia> q = UltimateMortality([0.1, 0.3, 0.6, 1]);
 
-Parametric models (see `ParametricMortality`) are continuous and need no fractional-age assumption, so they accept a trailing `DeathDistribution` and ignore it.
-
-# Examples
-```julia-repl
-julia> qs = UltimateMortality([0.1,0.3,0.6,1]);
-
-julia> survival(qs,0)
-1.0
-julia> survival(qs,1)
-0.9
-
-julia> survival(qs,1,1)
-1.0
-julia> survival(qs,1,2)
-0.7
-
-julia> survival(qs,0.5,UniformDeaths())
+julia> survival(q, 0.5, UniformDeaths())
 0.95
+
+julia> survival(q, 1, 2)
+0.7
 ```
 """
 function survival(v::AbstractVector, to_age)
@@ -103,35 +100,22 @@ function decrement_partial_year(v, from_age, to_age, dd::Balducci)
 end
 
 """
-    decrement(mortality_vector,to_age)
-    decrement(mortality_vector,from_age,to_age)
+    decrement(v, [from_age,] to_age)
+    decrement(v, [from_age,] to_age, distribution::DeathDistribution)
+    decrement(law, [from_age,] to_age)
 
-Returns the cumulative decrement through attained age `to_age`. The start of the calculation is either the start of the vector, or attained_age `from_age`. `from_age` and `to_age` need to be Integers. Add a DeathDistribution as the last argument to handle floating point and non-whole ages:
+Return the probability of death over a forward interval, conditional on survival to
+its start. Ages and distributions follow [`survival`](@ref). Reversing the ages
+returns the negative of the forward decrement divided by forward survival.
 
-    decrement(mortality_vector,to_age,::DeathDistribution)
-    decrement(mortality_vector,from_age,to_age,::DeathDistribution)
+Vector methods accumulate the decrement directly so a very small rate survives
+rounding of the survival product. A custom type defining only `survival` gets
+the fallback `1 - survival(...)`. Implement `decrement` too if cancellation matters.
 
-# Examples
-```julia-repl
-julia> qs = UltimateMortality([0.1,0.3,0.6,1]);
-
-julia> decrement(qs,0)
-0.0
-julia> decrement(qs,1)
-0.1
-
-julia> decrement(qs,1,1)
-0.0
-julia> decrement(qs,1,2)
-0.3
-
-julia> decrement(qs,0.5,UniformDeaths())
-0.05
+```jldoctest
+julia> decrement([1e-20], 1, 2)
+1.0e-20
 ```
-
-The decrement is accumulated directly (``d \\leftarrow q + d(1 - q)``) rather than computed as one minus the survival product, so a small decrement keeps its precision. A reversed interval gives the negative decrement `1 - survival(v, from_age, to_age)` of the reverse factor, computed as `-d / S` from the forward decrement `d` and forward survival `S`, so it keeps its precision both for a small decrement and for a small forward survival.
-
-A type that defines only `survival` gets `decrement` as `1 - survival`; define `decrement` too where that complement would lose precision.
 """
 decrement(v::AbstractVector, to_age) = decrement(v, firstindex(v), to_age)
 decrement(v::AbstractVector, to_age, dd::DeathDistribution) = decrement(v, firstindex(v), to_age, dd)
@@ -204,7 +188,13 @@ function _partial_pair(v, a, b, dist)
     return (r, d)
 end
 
-"""Conditional survival and direct death probability over a forward interval, in one pass."""
+"""
+    survival_decrement(v, from_age, to_age, distribution=UniformDeaths())
+
+Return `(survival, death_probability)` in one pass over a rate vector.
+Both ages are required and the interval must run forward or be empty.
+The two probabilities are calculated separately to preserve small decrements.
+"""
 @inline function survival_decrement(v::AbstractVector, a, b, dist::DeathDistribution = UniformDeaths())
     # Annual projections read a single rate. Preserve a tiny q even if 1-q rounds to one.
     if a isa Integer && b isa Integer && b > a && b - a == 1
@@ -245,29 +235,18 @@ function _interval_pair(v, a, b, dist)
 end
 
 """
-    omega(x)
-    ω(x)
+    omega(v)
+    omega(law)
 
-Returns the last index of the given vector. For mortality vectors this means the last attained age for which a rate is defined.
+For a rate vector return the last attained age with a rate. The last covered
+interval ends at `omega(v) + 1`. Select rows can have different endpoints.
 
-Note that `omega` can vary depending on the issue age for a select table, and that a select `omega` may differ from the table's ultimate `omega`.
+For a continuous law return the last age at which its formula is defined.
+This is `Inf` for most laws, `m` for `Wittstein` and `n` for `VanderMaen` and
+`VanderMaen2`. An age past this limit raises a `DomainError`. The limit alone
+guarantees neither extinction nor nonnegative hazards.
 
-For a parametric model (see `ParametricMortality`), `omega` is the last age at which its law is defined: `Inf` for a law defined at every age, `m` for `Wittstein` (where its formula ends), and `n` for `VanderMaen` and `VanderMaen2` (whose hazard has a pole there). An age past `omega` is a `DomainError`. Survival need not reach zero at `omega` (for `Wittstein` it does not), so a projection that stops at `omega` truncates such a law. `omega` does not validate a law's parameters either: some parameters give a negative hazard at ages inside the domain.
-
-ω is aliased to omega, but un-exported. To use, do `using MortalityTables: ω` when importing or call `MortalityTables.ω()`
-
-# Examples
-
-```julia-repl
-julia> qs = UltimateMortality([0.1,0.3,0.6,1]);
-julia> omega(qs)
-3
-
-julia> qs = UltimateMortality([0.1,0.3,0.6,1],start_age=10);
-julia> omega(qs)
-13
-
-```
+`MortalityTables.ω` is an unexported alias.
 """
 function omega(x)
     return lastindex(x)

@@ -1,22 +1,27 @@
 # Design and internals
 
-A policy was issued at age 10. The insured is now 26. The lapse study puts ages 10 through 14 in a row labelled **12**. Should we use the select rate of 12.5% or the ultimate rate of 5.6%?
+Suppose we add another SOA file to the catalogue. Its first column gives ages and its second column contains numbers between zero and one. What evidence would justify passing that column to `survival`?
 
-Both numbers are in SOA table 1702. Using 12 as the issue age gives duration 15, the last select year. The policy actually started at 10, so it is in year 17 and uses the ultimate rate.
+A file of annual probabilities of death, a file of lapse probabilities and a file of mortality improvements could all pass those checks. They lead to different calculations. Even when the event is death, the probability might cover five years or apply only to a particular group of policyholders.
+
+The package makes three decisions at different times. We determine **what the source contains** when we build the catalogue. We determine **which observations apply** when we know the policy. Only then do we **calculate probabilities and expectations**. Keeping those decisions separate lets someone inspect a published number even when we can't justify using it in a calculation.
+
+## What earns a type?
+
+A `MortalityTable` represents annual all-cause death probabilities that we can use on their own. `UltimateTable` and `SelectUltimateTable` differ in how we find an age's rate. A `DecrementTable` can also supply a path, but we need to know the exit before deciding how to use it. An `ImprovementScale` changes an existing mortality assumption. Giving each of these a distinct type lets Julia reject a lapse table as an argument to `improve` before doing any arithmetic.
+
+The study population, age convention, base year and provenance can vary without changing the method we call. These belong in the table's record. Data that lack a supported interpretation stay available as a `DataTable`. To decide whether a new type is warranted, identify the calculation it would enable and the invalid calls it would prevent.
+
+A file is a poor unit for assigning meaning. Table 1158 contains three periods of claim termination. Each needs its own record, so a `TableSet` owns a key for each component and `tableinfo` asks you to choose one.
 
 ```@example design
 import MortalityTables as MT
-w = MT.table(1702)
-cell = MT.locate(w, (issue_age=10, attained_age=26))
-@assert cell == (ultimate=(attained_age=26,),)
-@assert w[cell] == 0.056
-@assert w[issue_age=12, duration=15] == 0.125
-(cell=cell, lapse=w[cell])
+study = MT.table(1158)
+@assert keys(study) == [:weeks, :months, :years] # hide
+[(key, MT.tableinfo(study[key]).period) for key in keys(study)]
 ```
 
-**The study** defines the meaning of row 12. **The policy** supplies the actual issue age. **The calculation** must preserve that age even after it finds the row. This is why indexing and `locate` answer different questions.
-
-## From published cells to a policy
+## From a file to a rate vector
 
 ```@raw html
 <div style="overflow-x:auto">
@@ -61,102 +66,115 @@ cell = MT.locate(w, (issue_age=10, attained_age=26))
 </div>
 ```
 
-**Reading a file.** `rawtable` preserves the blocks, labels, published values and blanks. A blank at a published coordinate is `missing`. A label outside the grid has no cell. Padding an uneven axis with blanks would make those cases indistinguishable. Reading labels from the cells also matters for MP-2021, whose data include 2037 even though the declared range ends in 2036.
+The [XTbML reader](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/XTbML.jl) takes labels from the cells. In MP-2021 this recovers 2037 even though the declared year range ends in 2036. We sort each axis, check that its Cartesian product has the right number of cells, then reject duplicate coordinates as we fill the block. This prevents a duplicate and an omission from cancelling in a count.
 
-**Interpreting a component.** The [registry](https://github.com/JuliaActuary/MortalityTables.jl/tree/3e58051/data) separates three decisions so a change to any one can be reviewed on its own.
+A rectangle here means a rectangle **in the labels present**. If ages 17 and 22 are adjacent labels, padding ages 18 through 21 with `missing` would give us four apparent observations that the study never published. A blank in an actual cell carries different evidence. Keeping the raw blocks lets us revisit that distinction after assembly.
 
-| File | Question | Example |
-|:-----|:---------|:--------|
-| `components.tsv` | What does this series measure? | Table 950 gives remarriage probabilities despite its mortality content code. |
-| `blocks.tsv` | How do we assemble and scale the numbers? | Table 3720 publishes rates per thousand. The typed component divides by 1,000 once. |
-| `coverage.tsv` | Which real values does each label represent? | The issue-age label 12 in 1702 covers the half-open interval ``[10,15)``. |
+### How the registry controls assembly
 
-A `TableSet` collects components. Table 1158 contains weekly, monthly and annual claim termination rates. Asking for the file's period would require inventing a common answer.
+The [registry](https://github.com/JuliaActuary/MortalityTables.jl/tree/e8d7c69/data) stores the interpretation separately from the reader. A change to how we interpret one study should be visible as a change to that study's records.
 
-```@example design
-cida = MT.table(1158)
-[(key, MT.tableinfo(cida[key]).period) for key in keys(cida)]
-```
+| Record | Question it answers | A case that defeats a simpler rule |
+|:---|:---|:---|
+| `components.tsv` | What series are we constructing? | Table 950 describes remarriage despite a mortality content code. |
+| `blocks.tsv` | Which blocks belong together and how do we transform them? | Tables 1440–1443 use a negative change for a reduction in mortality. Reading that as a negative improvement would increase mortality. |
+| `coverage.tsv` | Which actual values can a label represent? | Consecutive durations on 2064 hide an open final band. Gaps alone cannot identify grouping. |
 
-**Choosing a path.** Indexing asks for a label on the typed grid. `locate` translates actual coordinates and returns the address, so you can inspect the choice before reading the value. For mortality, `rates` checks the requested years and copies a vector indexed by attained age. LifeContingencies supplies policy details and uses that path to build a life. Contracts, competing exits and claim dates belong there.
+Each file's digest ties these instructions to the version we classified. The [loader](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/get_SOA_table.jl) verifies the digest and block assignments before caching the private raw file. It normalizes the sign and divisor, adjusts labels and joins blocks. For a select table, the ultimate block remains a separate region. The duration labels determine when to switch, so a blank within the select period cannot silently shorten it.
 
-## Why label spacing cannot tell us coverage
-
-Table 2064 has consecutive duration labels from 1 to 30. Its last band is open. Indexing at 31 fails because no value is labelled 31. A model may explicitly use the last band. It must also choose how the study weighted the lapses.
+This matters near the top of table 1118. An issue age of 99 and a 25-year select period would reach beyond the table. Ages 99 through 120 require only 22 rates. We can omit three cells from the assembled row because they are blank and **past the end of coverage**.
 
 ```@example design
-study = MT.table(2064)
-function year31(t)
-    address = MT.locate(t, (duration=31,); allow_open_band=true)
-    t[address]
-end
-by_count = year31(study[:policy_count])
-by_amount = year31(study[:face_amount])
-@assert (by_count, by_amount) == (0.048, 0.071)
-(; by_count, by_amount)
+raw = MT.rawtable(1118)
+vbt = MT.table(1118)
+row = MT.rates(vbt; issue_age=99)
+block = raw.blocks[1]
+i = findfirst(==(99), block.labels[1])
+@assert length(row) == 22 && all(ismissing, block.values[i, 23:25]) # hide
+(published_columns=size(block.values, 2), rates=length(row),
+ last_age=lastindex(row), end_of_coverage=MT.covered_through(vbt; issue_age=99))
 ```
 
-The interval represented by a label and the period of a rate are separate facts. A single annual rate can apply to each age in a band. In the abridged life table 2965, the probability at age 1 covers the entire interval to age 5. Applying it four times would change the probability of surviving to 5. A `DataTable` keeps the value available while leaving the choice of an annual interpolation to the analyst.
+### What the source record proves
 
-## What the types promise
+A bundled component's `SOASource` records its ID, blocks, content digest, interpretation digest and archive tree. Equality uses the first four. Refreshing an unrelated file should leave this component's source equal. A computed result instead carries a `Derivation` with the operation, input sources and parameters. This keeps a link to the calculation without retaining every input table in memory.
 
-Dispatch follows the calculation the data support. `UltimateTable` and `SelectUltimateTable` describe annual all-cause mortality. `DecrementTable` identifies another exit. `ImprovementScale` supplies changes to mortality. These distinctions prevent passing a lapse series as the base of a mortality improvement calculation.
+A local file can have the same ID as a bundled one. Looking up its interpretation by ID would incorrectly certify any edits. We keep its supplied metadata and leave the source unset. Conversely, editing an array in a loaded table leaves the original source record intact. The record describes what we loaded and cannot certify later mutations.
 
-The registry is rule-based. Human review is incomplete. A successful load says little about whether a study fits a population. Inspect `tableinfo` for the component and check the underlying study. A hand-built table can make the same mathematical promises without an SOA source. Matching a file name or ID cannot establish provenance.
+The classification itself is rule-based and awaits human review. A matching digest tells us that the inputs to a decision are unchanged. It says nothing about the quality of the decision.
 
-### Why keep plain vectors?
+## Why an address and a value are separate
 
-An exact-age row such as `MT.table(1118).select[40]` is already indexed by attained age. A survival loop needs only those numbers and the fractional-age assumption. Wrapping every rate in a description of its study would make the inner calculation responsible for a decision already made at the boundary.
-
-The trade-off is that an extracted vector loses the event, units and source. It also permits mutation. Each load owns its arrays. A select row can contain copies of ultimate rates, so editing `.ultimate` can leave those copies inconsistent. `rates` checks that agreement over the requested path when the select boundary is known. For a scenario, scale a checked path and keep a record of the change. Scaling by 85% also turns a terminal probability of 1 into 0.85.
-
-## Two ways to read an improvement surface
-
-For a period table dated ``b``, hold attained age ``x`` fixed while applying annual improvements ``I`` through year ``y``.
-
-```math
-q(x,y) = q(x,b)\prod_{j=b+1}^{y}\left(1-I(x,j)\right).
-```
-
-`improve` reads a column of this surface. `cohort` follows a life aged ``a`` in year ``y`` along ``(a+k,y+k)``. Both compute only the cells they need. For the second year of a cohort aged 65 in 2025, start with the base rate at **66** and use improvements at **66** throughout.
+Consider the lapse study in table 1702. A life issued at 10 belongs to the row labelled 12, covering ages 10–14. At 26 the policy is in year 17 and beyond the 15-year select period. If we replace the actual age with its label **before** calculating duration, we get year 15.
 
 ```@example design
-base, mp = MT.table(3534), MT.table(3612)
-period = MT.improve(base, mp; year=2026)
-cohort_path = MT.cohort(base, mp; age=65, year=2025)
-@assert cohort_path.ultimate[66] ≈ period.ultimate[66]
-via2020 = MT.improve(MT.improve(base, mp; year=2020), mp; year=2026)
-@assert via2020.ultimate ≈ period.ultimate
-cohort_path.ultimate[66]
+w = MT.table(1702)
+cell = MT.locate(w, (issue_age=10, attained_age=26))
+@assert cell == (ultimate=(attained_age=26,),) # hide
+@assert w[cell] == 0.056 && w[issue_age=12, duration=15] == 0.125 # hide
+(address=cell, actual=w[cell], starting_at_label=w[issue_age=12, duration=15])
 ```
 
-Projecting in two stages works because the products concatenate at the intermediate year. Rounding the intermediate table can break this identity. A cohort has a different year at each age, so `improve` rejects it as a period base. A derived table records its time basis separately from the history of how it was made.
+Both answers are plausible probabilities. A range check would accept the wrong one. Mapping actual ages to labels loses information because several ages share a label. We therefore calculate duration on actual coordinates first, then choose the region and look up its labels. Returning the address lets a reviewer see the switch to ultimate even if the two rates happen to coincide. The conflicting study descriptions on 1702 make this a useful layout test without establishing that the study fits a particular portfolio.
 
-MP-2014 through MP-2021 use the first age row through age 20 and repeat the last column under the published rule. Use `extrapolation=:error` to enforce the stated year range. A trend parameter such as AVÖ lambda in 2963 and 2964 needs a different formula and remains data.
+[LifeContingencies](https://github.com/JuliaActuary/LifeContingencies.jl) supplies issue age, calendar year and policy horizon. It can use the same interface for exact and grouped tables. Having the policy package interpret age bands would require two implementations of this ordering rule.
 
-## The laws behind survival
+## Why keep plain vectors?
 
-Write an interval's conditional probabilities as ``(p,q)`` for survival and death. A death during two successive intervals happens in the first, or after surviving the first and dying in the second.
+With consecutive exact ages we already have the layout that a survival loop needs. The outer vector indexes issue ages and the inner one indexes attained ages. The [fast path](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/coordinates.jl) checks the requested range and copies it in one pass. Resolving every label separately would repeat work on every age of the policy. For grouped labels `rates` does follow the individual addresses.
+
+This choice has costs. A plain vector can't tell us that someone passed lapse rates to a mortality calculation. Select rows also hold copies of ultimate rates. Editing `.ultimate` in isolation can make those copies disagree, so checked extraction compares the overlap when the splice point is known.
+
+```@example design
+trial = MT.table(1118)
+trial.ultimate[70] = 0.0
+@assert trial.select[40][70] == vbt.ultimate[70] == 0.02412 # hide
+@assert try MT.rates(trial; issue_age=40); false catch e; e isa ArgumentError end # hide
+(edited=trial.ultimate[70], copied_tail=trial.select[40][70],
+ independent_load=vbt.ultimate[70])
+```
+
+`rates(trial; issue_age=40)` now rejects the inconsistent tail. A ten-year path starting at 40 still works because it needs neither copy at 70. Sharing a validated path across policies is a decision for the caller, who knows which lives are meant to use the same assumption.
+
+## Mathematical checks for a change
+
+### Joining intervals
+
+For a life alive at the beginning of an interval, write ``(p,q)`` for survival and death probabilities. Suppose the next interval has probabilities ``(r,s)`` conditional on reaching it. Death in the combined interval happens in the first or after surviving to the second.
 
 ```math
 (p,q)\star(r,s)=(pr,\ q+ps).
 ```
 
-This composition is associative and has identity ``(1,0)``. Splitting a year should preserve both answers wherever conditioning is defined. Keeping the death probability explicitly also avoids losing small claims when survival rounds to one.
+The operation is associative and has identity ``(1,0)``. A change that splits a calculation at birthdays must preserve both components wherever the conditional probabilities exist. A check of survival alone is weak for very small rates. In floating point, survival can round to one while the death probability is still representable.
 
 ```@example design
-p, q = MT.survival_decrement([1e-20], 1, 2, MT.UniformDeaths())
-@assert 1 - p == 0 && q == 1e-20
-(; p, q)
+tiny = [1e-20]
+p, q = MT.survival_decrement(tiny, 1, 2)
+a, b = MT.survival_decrement(tiny, 1, 1.5)
+r, s = MT.survival_decrement(tiny, 1.5, 2)
+@assert a*r ≈ p && b + a*s ≈ q && q == 1e-20 # hide
+(from_survival=1 - p, from_intervals=b + a*s)
 ```
 
-Annual rates alone cannot determine survival between birthdays. `UniformDeaths`, `ConstantForce` and `Balducci` specify what happens inside the year. With certain death, constant force and Balducci reject conditioning partway through that year. A [parametric law](ParametricMortalityModels.md) supplies its own continuous model. `hazard(m, 65)` is an instantaneous force, whereas `rates[65]` is an annual probability.
+### Projecting in stages
 
-The last index `omega(q)` of a vector starts one more year of coverage. That year's end can still have survivors. Table 2013 gives zero rates from 111 through 124, so its temporary complete expectation from 111 through 125 is 14 years. A full expectation requires an assumption about what comes next. For a continuous law, `omega` describes the domain of the formula and can be infinite.
+At a fixed age, annual improvement factors multiply over successive years. Splitting 2012–2025 at 2020 should therefore preserve the projected rates. This requires the intermediate table to carry 2020 as its new base year and forbids rounding at the split.
 
-## When adding a table or changing a rule
+```@example design
+base, mp = MT.table(3534), MT.table(3612)
+mid = MT.improve(base, mp; year=2020)
+direct = MT.improve(base, mp; year=2025)
+staged = MT.improve(mid, mp; year=2025)
+@assert MT.tableinfo(mid).base_year == 2020 && staged.ultimate ≈ direct.ultimate # hide
+maximum(abs.(staged.ultimate .- direct.ultimate))
+```
 
-1. Trace a published cell and a boundary case through the [reader](https://github.com/JuliaActuary/MortalityTables.jl/blob/3e58051/src/XTbML.jl), registry and typed component. Preserve blanks. Check scaling against an independent source value.
-2. Exercise [coordinate lookup](https://github.com/JuliaActuary/MortalityTables.jl/blob/3e58051/src/coordinates.jl) on both sides of a band or select boundary. Include a case where the actual value differs from the label. Leave unsupported coverage unknown.
-3. Pair a numerical example with a law. The [architecture tests](https://github.com/JuliaActuary/MortalityTables.jl/blob/3e58051/test/architecture.jl) check interval composition, projection in stages, cohort diagonals and published MP-2021 values. Two implementations can agree and still use the wrong convention.
-4. Preserve the default type and component keys throughout version 4. Document changed values in the migration ledger. See [Migrating to MortalityTables 4](migration.md) for the user-facing contract.
+The [projection code](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/improvement.jl) computes one age-year cell at a time. Period and cohort calculations choose different cells from the same conceptual surface, avoiding a full matrix allocation. An age on a cohort diagonal must agree with the period table for the year that cohort reaches it. The time basis belongs in the interpretation because even a hand-built table with no source can describe a period.
+
+## How to extend the catalogue
+
+1. Start with the published cell and its economic meaning. If a new scale supplies a formula parameter, check whether the annual-factor calculation actually applies. AVÖ tables 2963–2964 remain data because applying their trend parameter as a percentage reduction would implement a different formula.
+2. Follow a cell through the block recipe and check its label, sign and divisor by hand. Add a blank and a boundary case to the checks where relevant. The [catalogue checks](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/test/XTbML.jl) compare source cells with their destinations.
+3. Pair an invariant with an independent result. Period and cohort calculations could agree while sharing the same faulty index. The [projection tests](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/test/architecture.jl) compare against period rates in Table D.1 and cohort life expectancies in Table 4.3 of the [MP-2021 report](https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf).
+4. Keep the default type and component keys stable within version 4. Offer a later interpretation of a different kind through a typed load. Record changed numbers in the [migration ledger](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/data/migration.tsv) so users can separate source changes from reader changes.

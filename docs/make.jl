@@ -1,19 +1,28 @@
 using Documenter, MortalityTables
 
+DocMeta.setdocmeta!(MortalityTables, :DocTestSetup, :(using MortalityTables))
+
 makedocs(;
     modules=[MortalityTables],
-    format=Documenter.HTML(; canonical="https://docs.juliaactuary.org/MortalityTables/stable/"),
+    format=Documenter.HTML(;
+        canonical="https://docs.juliaactuary.org/MortalityTables/stable/",
+        collapselevel=2,
+    ),
     pages=[
-        "Home" => "index.md",
-        "Manual" => [
-            "Usage and Examples" => "examples.md",
-            "Migrating to 4" => "migration.md",
-            "Tables" => "Tables.md",
-            "Parametric Models" => "ParametricMortalityModels.md",
-            "Comparison Tool" => "ComparisonTool.md",
+        "Overview" => "index.md",
+        "Working with tables" => [
+            "Choosing rates for a policy" => "Tables.md",
+            "Survival and life expectancy" => "survival.md",
+            "Mortality improvement" => "improvement.md",
         ],
+        "Building assumptions" => [
+            "Comparing and adjusting rates" => "examples.md",
+            "Your own tables and files" => "inputs.md",
+            "Parametric mortality" => "ParametricMortalityModels.md",
+        ],
+        "Migrating from 3.x" => "migration.md",
+        "API reference" => "Reference.md",
         "Design and internals" => "design.md",
-        "Reference" => "Reference.md",
     ],
     repo=Remotes.GitHub("JuliaActuary", "MortalityTables.jl"),
     sitename="MortalityTables.jl",

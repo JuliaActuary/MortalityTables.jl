@@ -1,49 +1,107 @@
-# Migrating to MortalityTables 4
+# Migrating from 3.x
 
-## Choose the series and its meaning
+If your code takes a row from a mortality table with exact issue ages and passes it to `survival`, start by running it unchanged. For example, `MT.survival(MT.table(1118).select[40], 40, 60)` still works. The changes most likely to affect your results concern **what the file contains**, **where the row starts** and **where the calculation stops**.
 
-```@example mtfour
+The examples below run on version 4 with Julia 1.10 or later. We use `import MortalityTables as MT` in both versions.
+
+## Check assumptions about the return type
+
+In 3.x every successful load gave a `MortalityTable`. On the December 2026 snapshot the old reader could load 2,275 files. Of those, 579 now return another type. In version 4 all 3,057 files load, so a loop that skipped exceptions will include additional studies.
+
+| In 3.x | In 4.x | Why change it? |
+|:---|:---|:---|
+| `t = MT.table(id)` followed by unconditional use of `t.ultimate` | `t = MT.table(MT.MortalityTable, id)` | Require annual mortality before indexing. `get_SOA_table` follows the same rules as `table`. |
+| `MT.table(1701).ultimate[5]` | `MT.table(1701)[5]` | The index is a policy duration and the event is lapse. |
+| `MT.table(1504).select[30][31]` | `MT.table(1504)[issue_age=30, attained_age=31]` | Naming the axes distinguishes attained age from duration on this remarriage table. |
+| `MT.table(2759).ultimate` | `MT.lives_to_rates(MT.table(2759)).ultimate` for probabilities | The published series counts survivors. Use `MT.table(2759)[age]` for the count itself. |
+| Skip a file if it has too many blocks | `MT.table(3142)[:employee]` | A `TableSet` lets you choose the population explicitly. |
+| Feed a matrix to a mortality calculation | Pass one age-indexed vector, for example `MT.rates(t; issue_age=40)` | Vector methods now require an `AbstractVector`. A matrix leaves the choice of row and age origin ambiguous. |
+
+If you want to process a mix of files, inspect each result. Here we keep all mortality components, including those in a set. We keep the key so that two populations from the same file stay distinguishable.
+
+```@example upgrade
 import MortalityTables as MT
-vbt = MT.table(1118)
-q = MT.rates(vbt; issue_age=40)
-@assert q == vbt.select[40]
-@assert MT.table(MT.MortalityTable, 1118) == vbt
-MT.survival(q, 40, 60)
+
+function mortality_components(id)
+    t = MT.table(id)
+    entries = t isa MT.TableSet ? pairs(t) : (:main => t,)
+    [(id=id, key=k, table=v) for (k, v) in entries if v isa MT.MortalityTable]
+end
+
+chosen = reduce(vcat, mortality_components.([1118, 1701, 3142]))
+@assert length(chosen) == 4 && all(c.id != 1701 for c in chosen) # hide
+[(c.id, c.key) for c in chosen]
 ```
 
-`table(id)` returns the default interpretation for the major version. The optional first argument requests a specific supported interpretation. Unknown IDs and ambiguous names throw. A table owns its arrays. A fresh load is independent of edits. Use `tableinfo(t)` to inspect the source blocks, period, basis, coverage and notes. The source records the original interpretation even after local mutation. Construct a new assumption for edited rates.
+Of the 1,729 previously readable files with mortality-related content codes, 1,696 still give mortality tables. Another 32 now give `DataTable`, including six composite benefit series. Table 950 describes remarriage. Check the [release notes](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/NEWS.md) for the IDs and the [file-by-file comparison](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/data/migration.tsv) for your own tables.
 
-- Annual standalone mortality retains `.ultimate` and exact issue-age rows retain `.select`. Use `rates(t; issue_age, select=false)` for the ultimate path. For a grouped table use the actual age, for example `0.85 .* MT.rates(MT.table(352); issue_age=13)`. This scales the terminal rate too. A full expectation then needs an explicit continuation.
-- `DecrementTable` contains probabilities for a named event. Construct one with `MT.DecrementTable([.12,.10,.08]; event=:lapse, basis=MT.ProbabilityBasis.Absolute)`. Use `MT.table(1701)[5]` for the fifth published year. Study basis can be unknown.
-- `ImprovementScale` supplies changes at a fixed age. `DataTable` holds other measures, including unresolved data. Check the interpretation before doing arithmetic.
-- `TableSet` holds named components in file order. Use `keys(t)`, then inspect an individual component such as `MT.table(3142)[:employee]`. Components can have different rate periods.
+## Match the actual issue age
 
-## Coordinates and support
+For tables 352–355, replace `t.select[age]` with `MT.rates(t; issue_age=age)`. In 3.x, age 13 could return `missing` even though the study covers ages 10–14. Using `t.select[12]` to get the nearest available row would start selection a year early. Version 4 refuses direct indexing of grouped rows.
 
-```@example mtfour
-w = MT.table(1702)
-@assert w[issue_age=12, duration=5] == .11
-cell = MT.locate(w, (issue_age=10, duration=17))
-@assert w[cell] == .056
-cell
+```@example upgrade
+t = MT.table(352)
+q = MT.rates(t; issue_age=13)
+@assert q[27] == 0.00116 && q[28] == 0.00122 # hide
+(first_age=firstindex(q), last_select=q[27], first_ultimate=q[28])
 ```
 
-Named indexing uses the table labels. `locate` maps actual policy coordinates to a region and labels. Duration 1 begins at issue. The select label 12 covers 10 through 14, while the policy starts at 10. An unknown band cannot be used. To extend an explicitly open band past its label, supply `allow_open_band=true`. On 2064 also choose `:policy_count` or `:face_amount`. `rawvalues` exposes stored arrays with consecutive labels. A vector loses the interpretation.
+The 1,692 other mortality tables common to the two readers have identical rates on the same snapshot. Tables 1447–1458 previously failed to load. Remove any manual shift you used to turn duration zero into year one. The typed table makes that change, and `rawtable` keeps the original labels.
 
-The last rate at age `x` covers the interval ending at `x+1`. `omega(q)` gives the last index. `covered_through(t; issue_age)` gives the endpoint. Full expectations require extinction. For example, use `MT.complete_life_expectancy(MT.table(2013).ultimate, 111; through_age=125)` for a temporary expectation of 14. Constant force and Balducci reject conditioning partway through a year with certain death. Pass vectors to survival and decrement functions.
-
-## Improvement and input files
-
-```@example mtfour
-base, mp = MT.table(3534), MT.table(3612)
-p = MT.improve(base, mp; year=2025)
-c = MT.cohort(base, mp; age=65, year=2025)
-@assert c.ultimate[65] ≈ p.ultimate[65]
-MT.tableinfo(c).anchor_age
+```@example upgrade
+raw = MT.rawtable(1447)
+typed = MT.table(1447)
+@assert raw.blocks[1].values[1, 1] == MT.rates(typed; issue_age=16)[16] # hide
+(file=raw.blocks[1].labels[2], table=MT.axislabels(typed).duration)
 ```
 
-For projection, `through_age` is the last rate label to return. A period projection can be projected again. A cohort already follows a diagonal. Supply `base_year` for an undated period table. Set `extrapolation=:error` to forbid using a published tail rule. `MT.lives_to_rates(MT.table(2759))` converts consecutive survivor counts and supplies no invented final rate.
+## Reconcile life expectancies
 
-Replace `readXTbML(path)` with `MT.rawtable(path)`. Use `MT.MortalityTable(raw)` only when declaring supported annual mortality in unscaled, consecutive-age form. With CSV loaded, `MT.rawtable(CSV.File(path; header=false))` preserves published blanks. External files acquire no bundled source by matching an ID. `read_tables(dir)` returns unresolved data keyed by relative path. `read_tables()` returns classified bundled tables under their filenames. Filter by type instead of counting successful reads as mortality.
+The old complete expectation stopped at the last rate's starting age. For table 1 that omitted the year from 100 to 101. Under uniform deaths about 0.000092 of those aged 1 reach 100 and each survivor contributes another half-year on average. The complete expectation rises by about 0.000046 years.
 
-The distribution includes a file-by-file comparison in `data/migration.tsv`. See `data/README.md` for caveats.
+```@example upgrade
+cso = MT.table(1).ultimate
+old_endpoint = MT.omega(cso)
+old_value = MT.complete_life_expectancy(cso, 1; through_age=old_endpoint)
+full = MT.complete_life_expectancy(cso, 1)
+@assert old_endpoint == 100 && round(old_value; digits=5) == 65.96302 # hide
+@assert round(full; digits=5) == 65.96307 # hide
+@assert full ≈ old_value + MT.survival(cso, 1, 100) / 2 # hide
+(; old_value, full)
+```
+
+The curtate answer here is unchanged because nobody completes the final year. When the table ends with survivors, both full expectations now raise a `DomainError`. This affects 758 of the 1,717 files returning mortality directly. The error reports the surviving fraction so you can judge how much depends on the missing tail.
+
+| In 3.x | In 4.x | How to choose |
+|:---|:---|:---|
+| `MT.complete_life_expectancy(q, x)` | Keep the call for a full lifetime with extinction. Use `MT.complete_life_expectancy(q, x; through_age=MT.omega(q))` for the old endpoint. | To use every covered interval in a temporary expectation, set `through_age=MT.omega(q)+1`. |
+| `MT.curtate_life_expectancy(q, x)` on an incomplete table | `MT.curtate_life_expectancy(q, x; through_age=MT.omega(q))` | This reproduces the old count of completed years. A later endpoint can include one more year for survivors. |
+| `MT.survival(q, x+0.5, x+1, MT.ConstantForce())` where `q[x]==1` | Revisit the timing assumption. Use `MT.UniformDeaths()` only if uniform deaths are appropriate. | Constant force and Balducci give zero probability of reaching the midpoint. Both now reject conditioning there. The same applies to `decrement`. |
+
+If a terminal rate exceeds one, fixing the endpoint alone cannot make that rate valid. For tables 2, 4 and 7 choose a horizon before the defective year or document a replacement assumption. The [survival guide](survival.md) works through a temporary expectation.
+
+## Look up a name or read a file
+
+| In 3.x | In 4.x | Reason |
+|:---|:---|:---|
+| `id = MT.table_source_map[name]` | `ids = MT.table_source_map[name]`, then `only(ids)` if uniqueness is required | One name may have several IDs. `MT.table(name)` lists the candidates in an error. |
+| `MT.table(name; source_map=my_ids)` | `MT.table(my_ids[name])` for a dictionary of integer IDs | Resolve custom aliases before loading. |
+| `MT.readXTbML(path)` | `raw = MT.rawtable(path)`, then `MT.MortalityTable(raw)` for a supported mortality file | A local file has no bundled interpretation. Check that the values are annual probabilities per one. |
+| `MT.read_tables(dir)[name]` | `MT.read_tables(dir)[relpath(path, dir)]` | Paths distinguish files with duplicate names. External results are unresolved. |
+| `MT.read_tables()[name]` | `MT.read_tables()["t1118.xml"]` for ID 1118, or just `MT.table(1118)` | The bundled dictionary uses filenames and returns classified results. |
+| Mutate `MT.table(id)` and load it again elsewhere | Keep the edited object or pass an adjusted vector explicitly | Each call owns its arrays, so one scenario cannot change another by editing a cached table. |
+
+```@example upgrade
+name = "1971-72 LIMRA Lapse Table – High Early Cash Value Insurance"
+ids = MT.table_source_map[name]
+@assert ids == [1702, 1703] # hide
+[(id, MT.tableinfo(id).notes) for id in ids]
+```
+
+A shared name can even conflict with a block description. Check the study before choosing the ID. See [Your own tables and files](inputs.md) for supported XML layouts and CSV imports.
+
+## Separate the data refresh from the reader change
+
+If you're coming from the 2020 snapshot, compare the two 3.x columns in the ledger first. This isolates source changes before you compare readers on the 2026 snapshot. In particular, the SOA relabelled ages 0–90 as 15–104 in 3601–3604, and changed the age-20 amount in 2843 from 512 to 5.12. The older names of 987 and 991 still work.
+
+The [catalogue guide](Tables.md) explains which classifications still need review. Keep a record of the ID, component key, source and any adjustments when reconciling production results.

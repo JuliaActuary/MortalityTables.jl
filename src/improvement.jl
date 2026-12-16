@@ -44,7 +44,19 @@ function _projection_info(base, scale, op, params; kwargs...)
     return _withinfo(base.metadata, TableInfo(; _fields(i)..., source, notes = (), kwargs...))
 end
 
-"""Project every rate at fixed attained age. Keep the projected year as the effective year."""
+"""
+    improve(base, scale; year, base_year=nothing, through_age=nothing,
+            extrapolation=:source)
+
+Return a mortality period table for `year`. Apply the scale at fixed attained
+ages from `base_year + 1` through `year`. Give `base_year` if the base is undated.
+The target cannot precede it. A supplied year must agree with the recorded origin.
+
+For an ultimate table, `through_age` is the last rate label to include. For
+select tables use the full range of exact issue ages or project one cohort.
+`extrapolation=:source` follows the scale's stated rule. Use `:error` to
+reject every year beyond the last column.
+"""
 function improve(base::MortalityTable, scale::ImprovementScale; year, base_year = nothing, through_age = nothing, extrapolation = :source)
     by = _projection_year(base, scale, base_year, year, extrapolation)
     stop = something(through_age, lastindex(base.ultimate))
@@ -75,7 +87,15 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
     return MortalityTable(OffsetArray(collect(rows), firstindex(base.select) - 1), u; metadata = md)
 end
 
-"""Read the age-year diagonal. The final rate is at attained age `through_age`."""
+"""
+    cohort(base, scale; age, year, issue_age=nothing, base_year=nothing,
+           through_age=nothing, extrapolation=:source, allow_open_band=false)
+
+Return an `UltimateTable` for a life aged `age` in `year`. At age `age + k` use
+the rate projected to `year + k`. Include the rate labelled `through_age`,
+defaulting to the end of the row. Supply the original `issue_age` for a select
+table. Other options follow [`improve`](@ref) and [`locate`](@ref).
+"""
 function cohort(
         base::MortalityTable, scale::ImprovementScale; age, year, issue_age = nothing,
         base_year = nothing, through_age = nothing, extrapolation = :source, allow_open_band = false
@@ -96,7 +116,14 @@ function cohort(
     return MortalityTable(OffsetArray(q, age - 1); metadata = md)
 end
 
-"""Convert consecutive survivor counts to annual mortality, omitting the last count."""
+"""
+    lives_to_rates(t::DataTable)
+
+Convert survivor counts at consecutive exact ages into an ultimate table.
+The count must be positive wherever it serves as the denominator and the next
+count must lie between zero and the current count. The last count supplies no
+rate of its own because there is no subsequent observation.
+"""
 function lives_to_rates(t::DataTable)
     info = tableinfo(t)
     a = only(info.axes)
