@@ -1,14 +1,39 @@
 # Choosing rates for a policy
 
-An employee retires at 60. You have one SOA file for women in a pension plan. Which rate should you use for her first year in retirement?
+You know which study you want, but what's its SOA table ID? And if the file gives several rates at the same age, which one applies to your policy?
 
-## Choose a series
+## Find a table by name
 
-We can inspect the RPH-2014 total dataset for women by loading file 3142. If you know the name instead, `MT.table(name)` accepts an exact, unambiguous name. Use the ID when two studies share a name.
+Suppose you need the 2015 VBT for female nonsmokers in the RR100 class. We can search the names in `MT.table_source_map` without loading any files. Start with `"2015 VBT"` to see the whole family or include more of the name to narrow the results.
 
 ```@example lookup
 import MortalityTables as MT
-rph = MT.table(3142)
+
+function find_tables(text)
+    catalogue = MT.table_source_map
+    matches = sort([name for name in keys(catalogue)
+                    if occursin(lowercase(text), lowercase(name))])
+    [(name=name, ids=catalogue[name]) for name in matches]
+end
+
+matches = find_tables("2015 VBT Female Non-Smoker RR100")
+@assert [m.ids for m in matches] == [[3214], [3224]] # hide
+matches
+```
+
+The two names differ in the age convention. For age last birthday (ALB) use `MT.table(3214)`. For age nearest birthday (ANB) use `MT.table(3224)`.
+
+Each name maps to a vector of IDs because several files can share a name. `MT.table(name)` accepts an exact, unambiguous name. If the name is ambiguous, the error lists the IDs to choose from. If there's no exact match, the error suggests the closest name.
+
+## Choose a series
+
+Now suppose an employee retires at 60 and we want the mortality rate for her first year in retirement. Searching for the RPH-2014 total dataset for women gives one file, but the file contains three series.
+
+```@example lookup
+result = only(find_tables("RPH-2014 Rates-Total Dataset-Female"))
+id = only(result.ids)
+@assert id == 3142 # hide
+rph = MT.table(id)
 @assert keys(rph) == [:employee, :healthy_annuitant, :disabled_retiree] # hide
 rph
 ```
@@ -79,65 +104,4 @@ q = MT.rates(basic; issue_age=13)
 
 With exact issue ages you can also read `t.select[issue_age][attained_age]`. On grouped tables 352–355, `.select[age]` throws because the row label alone would lose the policy's actual starting age. To use only the ultimate rates, pass `select=false` and choose a starting age covered by `t.ultimate`.
 
-## Weights, periods and open bands
-
-A persistency study may give a rate by number of policies and another by face amount. For the expected number of lapses, use the count series. For the amount of insurance lost to lapse, use the amount series. The difference in table 2064 is material even in the last published year.
-
-```@example lookup
-study = MT.table(2064)
-counts = study[:policy_count]
-amounts = study[:face_amount]
-@assert counts isa MT.DecrementTable && MT.tableinfo(counts).event == :lapse # hide
-@assert (counts[30], amounts[30]) == (0.048, 0.071) # hide
-(by_count=counts[30], by_amount=amounts[30])
-```
-
-The study combines years 30 and over in one band. `counts[31]` would ask for a separate year 31 observation. To use the pooled rate in year 31, give `locate` permission to extend the documented band.
-
-```@example lookup
-address = MT.locate(counts, (duration=31,); allow_open_band=true)
-@assert address == (values=(duration=30,),) && counts[address] == 0.048 # hide
-(address=address, rate=counts[address])
-```
-
-This option works only where the table records an open band. If coverage is unknown, you can inspect the labelled cells but the package cannot match a policy to them. When a table has multiple axes, name the labels, for example `MT.table(1702)[issue_age=12, duration=5]`. For an actual issue age, use `locate`.
-
-Each lapse series is a `DecrementTable`. Before combining a decrement with mortality, check how the study treated other exits. Table 2064 records an absolute basis, meaning the assumption describes lapse acting alone. Table 1701 gives us probabilities by policy duration but leaves the basis unknown.
-
-```@example lookup
-linton = MT.table(1701)
-@assert MT.tableinfo(counts).basis == MT.ProbabilityBasis.Absolute # hide
-@assert MT.tableinfo(linton).basis == MT.ProbabilityBasis.Unknown # hide
-(by_count=MT.tableinfo(counts).basis, linton=MT.tableinfo(linton).basis)
-```
-
-The package can still return either series. You have to decide whether the study supports your assumption before combining the rates with another exit.
-
-Check `tableinfo(t).period` separately. In table 1158 the components `:weeks`, `:months` and `:years` describe different periods of claim termination. In abridged table 2965 the probability at age 1 covers the entire interval to age 5. Applying that probability in each of four years would count the same interval four times.
-
-## Check a number against the file
-
-The first block of table 3720 quotes rates per thousand. `rawtable` returns the published numbers. Its arrays use positions starting at 1, and `labels` identifies the age at each position. The first typed component is indexed by its age labels.
-
-```@example lookup
-block = MT.rawtable(3720).blocks[1]
-age = first(only(block.labels))
-series = MT.table(3720)[1]
-@assert age == 22 && series[age] == block.values[1] / 1000 # hide
-(age=age, published=block.values[1], per_one=series[age],
- measure=MT.tableinfo(series).measure)
-```
-
-We know the divisor here even though the measure remains unresolved. A number between zero and one is insufficient evidence that we have a one-year death probability. A published blank stays `missing` in the raw block, while an absent label has no position at all.
-
-If the table contains **survivor counts** at consecutive ages, we can obtain the annual probability of death from the fall in the count. In table 2759, 431 of the original 513 lives remain at age 1.
-
-```@example lookup
-lives = MT.table(2759)
-mortality = MT.lives_to_rates(lives)
-@assert mortality.ultimate[0] ≈ (513 - 431) / 513 # hide
-@assert mortality.ultimate[96] == 1 && lives[97] == 0 # hide
-(first_rate=mortality.ultimate[0], last_rate_age=MT.omega(mortality.ultimate))
-```
-
-The last count is zero at 97, so the last rate is one at 96. Even if the last count were positive, we couldn't calculate a rate at 97 without another observation. That distinction matters when calculating [life expectancy](survival.md).
+For a lapse study, a claim termination table or a table of survivor counts, see [Reading other SOA studies](studies.md). For calculations with the selected mortality rates, continue to [Survival and life expectancy](survival.md).

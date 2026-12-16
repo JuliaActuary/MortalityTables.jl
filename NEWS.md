@@ -9,7 +9,7 @@
 
 - The bundled mort.SOA.org tables are refreshed from the 2020-02-15 snapshot to the tables as published on 2026-12-12. Values are as the SOA publishes them. Changes:
   - All 45 added tables are inspectable, including MP-2021 and the group term life tables.
-  - 1975-80 Mortality Tables with Manulife Extensions (3601–3604): the SOA relabelled the ultimate rates from ages 0–90 to ages 15–104, so `table(3601).ultimate[x]` now gives the rate that was at `x - 15`, and the select rows continue into the ultimate rates at the right ages.
+  - In the 1975-80 Mortality Tables with Manulife Extensions (3601–3604), the SOA moved ultimate rates from ages 0–89 to 15–104 and dropped the old age-90 rate. The new age-86 rates in 3602 and 3604 are each 0.00000001 lower than the old age-71 rates.
   - 1974 Medical Expense Tables, $10 Daily Hospital Benefit, Male (2843): the age-20 value is 5.12 (was 512).
   - 1941 CSO Experience Table (2), 1941 CSO with Davis' Extension, ALB (4) and 1958 CSO Male, ALB (7): the SOA now gives a final rate slightly above one (1.00002, 1.00008 and 1.0000009). Survival to earlier ages is unchanged. Checked binding rejects the defective year. A plain vector can still yield negative survival.
   - RP-2000 Combined Healthy, Male (987) and Female (991) dropped "1992 Base Mortality Table - " from their names. The earlier names still work with `table(name)`.

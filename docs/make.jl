@@ -14,6 +14,7 @@ makedocs(;
             "Choosing rates for a policy" => "Tables.md",
             "Survival and life expectancy" => "survival.md",
             "Mortality improvement" => "improvement.md",
+            "Reading other SOA studies" => "studies.md",
         ],
         "Building assumptions" => [
             "Comparing and adjusting rates" => "examples.md",
@@ -21,7 +22,10 @@ makedocs(;
             "Parametric mortality" => "ParametricMortalityModels.md",
         ],
         "Migrating from 3.x" => "migration.md",
-        "API reference" => "Reference.md",
+        "API reference" => [
+            "Tables and calculations" => "Reference.md",
+            "Mortality laws" => "laws.md",
+        ],
         "Design and internals" => "design.md",
     ],
     repo=Remotes.GitHub("JuliaActuary", "MortalityTables.jl"),

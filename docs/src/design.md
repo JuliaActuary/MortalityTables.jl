@@ -66,13 +66,13 @@ study = MT.table(1158)
 </div>
 ```
 
-The [XTbML reader](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/XTbML.jl) takes labels from the cells. In MP-2021 this recovers 2037 even though the declared year range ends in 2036. We sort each axis, check that its Cartesian product has the right number of cells, then reject duplicate coordinates as we fill the block. This prevents a duplicate and an omission from cancelling in a count.
+The [XTbML reader](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/src/XTbML.jl) takes labels from the cells. In MP-2021 this recovers 2037 even though the declared year range ends in 2036. We sort each axis, check that its Cartesian product has the right number of cells, then reject duplicate coordinates as we fill the block. This prevents a duplicate and an omission from cancelling in a count.
 
 A rectangle here means a rectangle **in the labels present**. If ages 17 and 22 are adjacent labels, padding ages 18 through 21 with `missing` would give us four apparent observations that the study never published. A blank in an actual cell carries different evidence. Keeping the raw blocks lets us revisit that distinction after assembly.
 
 ### How the registry controls assembly
 
-The [registry](https://github.com/JuliaActuary/MortalityTables.jl/tree/e8d7c69/data) stores the interpretation separately from the reader. A change to how we interpret one study should be visible as a change to that study's records.
+The [registry](https://github.com/JuliaActuary/MortalityTables.jl/tree/master/data) stores the interpretation separately from the reader. A change to how we interpret one study should be visible as a change to that study's records.
 
 | Record | Question it answers | A case that defeats a simpler rule |
 |:---|:---|:---|
@@ -80,7 +80,7 @@ The [registry](https://github.com/JuliaActuary/MortalityTables.jl/tree/e8d7c69/d
 | `blocks.tsv` | Which blocks belong together and how do we transform them? | Tables 1440–1443 use a negative change for a reduction in mortality. Reading that as a negative improvement would increase mortality. |
 | `coverage.tsv` | Which actual values can a label represent? | Consecutive durations on 2064 hide an open final band. Gaps alone cannot identify grouping. |
 
-Each file's digest ties these instructions to the version we classified. The [loader](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/get_SOA_table.jl) verifies the digest and block assignments before caching the private raw file. It normalizes the sign and divisor, adjusts labels and joins blocks. For a select table, the ultimate block remains a separate region. The duration labels determine when to switch, so a blank within the select period cannot silently shorten it.
+Each file's digest ties these instructions to the version we classified. The [loader](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/src/get_SOA_table.jl) verifies the digest and block assignments before caching the private raw file. It normalizes the sign and divisor, adjusts labels and joins blocks. For a select table, the ultimate block remains a separate region. The duration labels determine when to switch, so a blank within the select period cannot silently shorten it.
 
 This matters near the top of table 1118. An issue age of 99 and a 25-year select period would reach beyond the table. Ages 99 through 120 require only 22 rates. We can omit three cells from the assembled row because they are blank and **past the end of coverage**.
 
@@ -121,7 +121,7 @@ Both answers are plausible probabilities. A range check would accept the wrong o
 
 ## Why keep plain vectors?
 
-With consecutive exact ages we already have the layout that a survival loop needs. The outer vector indexes issue ages and the inner one indexes attained ages. The [fast path](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/coordinates.jl) checks the requested range and copies it in one pass. Resolving every label separately would repeat work on every age of the policy. For grouped labels `rates` does follow the individual addresses.
+With consecutive exact ages we already have the layout that a survival loop needs. The outer vector indexes issue ages and the inner one indexes attained ages. The [fast path](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/src/coordinates.jl) checks the requested range and copies it in one pass. Resolving every label separately would repeat work on every age of the policy. For grouped labels `rates` does follow the individual addresses.
 
 This choice has costs. A plain vector can't tell us that someone passed lapse rates to a mortality calculation. Select rows also hold copies of ultimate rates. Editing `.ultimate` in isolation can make those copies disagree, so checked extraction compares the overlap when the splice point is known.
 
@@ -170,11 +170,11 @@ staged = MT.improve(mid, mp; year=2025)
 maximum(abs.(staged.ultimate .- direct.ultimate))
 ```
 
-The [projection code](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/src/improvement.jl) computes one age-year cell at a time. Period and cohort calculations choose different cells from the same conceptual surface, avoiding a full matrix allocation. An age on a cohort diagonal must agree with the period table for the year that cohort reaches it. The time basis belongs in the interpretation because even a hand-built table with no source can describe a period.
+The [projection code](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/src/improvement.jl) computes one age-year cell at a time. Period and cohort calculations choose different cells from the same conceptual surface, avoiding a full matrix allocation. An age on a cohort diagonal must agree with the period table for the year that cohort reaches it. The time basis belongs in the interpretation because even a hand-built table with no source can describe a period.
 
 ## How to extend the catalogue
 
 1. Start with the published cell and its economic meaning. If a new scale supplies a formula parameter, check whether the annual-factor calculation actually applies. AVÖ tables 2963–2964 remain data because applying their trend parameter as a percentage reduction would implement a different formula.
-2. Follow a cell through the block recipe and check its label, sign and divisor by hand. Add a blank and a boundary case to the checks where relevant. The [catalogue checks](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/test/XTbML.jl) compare source cells with their destinations.
-3. Pair an invariant with an independent result. Period and cohort calculations could agree while sharing the same faulty index. The [projection tests](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/test/architecture.jl) compare against period rates in Table D.1 and cohort life expectancies in Table 4.3 of the [MP-2021 report](https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf).
-4. Keep the default type and component keys stable within version 4. Offer a later interpretation of a different kind through a typed load. Record changed numbers in the [migration ledger](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/data/migration.tsv) so users can separate source changes from reader changes.
+2. Follow a cell through the block recipe and check its label, sign and divisor by hand. Add a blank and a boundary case to the checks where relevant. The [catalogue checks](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/test/XTbML.jl) compare source cells with their destinations.
+3. Pair an invariant with an independent result. Period and cohort calculations could agree while sharing the same faulty index. The [projection tests](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/test/architecture.jl) compare against period rates in Table D.1 and cohort life expectancies in Table 4.3 of the [MP-2021 report](https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf).
+4. Keep the default type and component keys stable within version 4. Offer a later interpretation of a different kind through a typed load. Record changed numbers in the [migration ledger](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/data/migration.tsv) so users can separate source changes from reader changes.

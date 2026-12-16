@@ -19,6 +19,44 @@ for T in (:DecrementTable, :DataTable)
         end
     end
 end
+
+"""
+    DecrementTable(v; event, axis=:duration, period=Year(1),
+                   basis=ProbabilityBasis.Unknown, age_basis=nothing)
+
+Construct a series of probabilities for an event such as `:lapse`. Supply a
+vector of probabilities or `missing` entries. A symbolic axis uses the indices
+of `v` as labels. For different increasing integer labels, pass
+`TableAxis(name, labels)`. The default period is one year.
+
+Check [`ProbabilityBasis`](@ref) before combining exits. For annual rates,
+[`rates`](@ref) takes the policy's issue age and a horizon in years.
+"""
+DecrementTable
+
+"""
+    DataTable
+
+A component holding data such as survivor counts, central rates, costs or
+factors. Check [`tableinfo`](@ref) for the measure and period. A measure of
+`:unresolved` means the catalogue has no established interpretation.
+
+Use [`axislabels`](@ref) to inspect the grid. For survivor counts at consecutive
+exact ages, [`lives_to_rates`](@ref) converts the counts to annual mortality.
+"""
+DataTable
+
+"""
+    ImprovementScale(v; ages=axes(v, 1), years=nothing, extrapolation=:error)
+
+Annual proportional changes to mortality. A positive value reduces the death
+probability. A vector supplies one change per age, repeated each year. For a
+matrix, supply `ages` for the rows and `years` for the calendar years ending
+each improvement step across columns.
+
+Use `extrapolation=:repeat_last_year` only if the last column applies to later
+years. Apply the scale to a base table with [`improve`](@ref) or [`cohort`](@ref).
+"""
 struct ImprovementScale{A} <: ActuarialTable
     values::A
     metadata::TableMetaData
@@ -30,6 +68,16 @@ struct ImprovementScale{A} <: ActuarialTable
     end
 end
 
+"""
+    TableSet
+
+Named components of one file, in file order. Inspect `keys(s)`, `pairs(s)` or
+`length(s)`. Use a name such as `s[:employee]` to choose a population, or
+`s[i]` for the component at one-based position `i`.
+
+Call [`tableinfo`](@ref) on the chosen component. Other components can have
+different populations, periods or measures.
+"""
 struct TableSet <: ActuarialTable
     tables::Vector{Pair{Symbol, ActuarialTable}}
     metadata::TableMetaData
@@ -47,6 +95,19 @@ function Base.getindex(s::TableSet, k::Symbol)
     isnothing(i) && throw(KeyError(k))
     return s[i]
 end
+
+"""
+    tableinfo(t)
+    tableinfo(key)
+
+Return the `TableInfo` record for one component, including its measure, event,
+axes, period, probability basis, source and notes. An integer SOA ID or table
+name loads the corresponding bundled table first.
+
+For a [`TableSet`](@ref), choose one component, for example
+`tableinfo(table(3142)[:employee])`. A hand-built mortality table without a
+record gets the interpretation implied by its type and `source = nothing`.
+"""
 tableinfo(s::TableSet) = throw(ArgumentError("choose a component from $(keys(s))"))
 tableinfo(t::ActuarialTable) = t.metadata.info::TableInfo
 function tableinfo(t::MortalityTable)
@@ -82,6 +143,14 @@ function _axes(t, region)
     !_regions(t) && return a
     return region === :ultimate ? (last(a),) : Base.front(a)
 end
+
+"""
+    axislabels(t; region=:select)
+
+Return the typed grid's labels as a named tuple keyed by axis name. For a table
+with two regions, the default gives the select labels. Pass `region=:ultimate`
+for the tail. To find the label covering an actual policy age, use [`locate`](@ref).
+"""
 axislabels(t::ActuarialTable; region = :select) =
     (; (a.name => a.labels for a in _axes(t, region))...)
 function _store(v, axs)
@@ -220,6 +289,20 @@ function Base.getindex(t::ValueTable; kw...)
     end
     return _selectcell(t, c)
 end
+
+"""
+    rawvalues(t)
+    rawvalues(t; region)
+    rawvalues(t; issue_age)
+
+Return the stored array **after** normalization. Edits change the table.
+To inspect the original published cells use [`rawtable`](@ref).
+
+For a decrement, data or scale grid the labels must be consecutive. If there
+are two regions, choose `region=:select` or `region=:ultimate`. For select
+mortality, give an exact `issue_age` or choose `region=:ultimate`. For grouped
+issue ages or a checked copy use [`rates`](@ref).
+"""
 function rawvalues(t::ValueTable; region = nothing)
     v = t.values
     if _regions(t)

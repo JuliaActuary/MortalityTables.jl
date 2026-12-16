@@ -61,7 +61,9 @@ mix = MT.Carriere1(p1=0.003, p2=0.007, sigma2=6)
  for x in (20, 40, 60, 80)]
 ```
 
-Use `p1` and `p2` for the first two weights and `mu1` through `mu3` and `sigma1` through `sigma3` for component locations and scales. Weights may be zero. Their first two must be nonnegative and sum to at most one. Locations and scales must be finite and positive. Invalid parameters raise an `ArgumentError` and negative ages raise a `DomainError`.
+Choose nonnegative weights `p1` and `p2` whose sum is at most one. The remaining weight, `1 - p1 - p2`, goes to the third component. Any component can have zero weight.
+
+Use `mu1` through `mu3` for the locations and `sigma1` through `sigma3` for the scales. All six must be finite and positive. Invalid parameters raise an `ArgumentError` and negative ages raise a `DomainError`.
 
 ### Check the tails before using an expectation
 
@@ -80,4 +82,4 @@ At zero, an active Weibull component with ``\mu_1 < \sigma_1`` gives an infinite
 
 `MT.omega(m)` describes the upper end of a law's domain. Most laws extend to infinity. `Wittstein` ends at its parameter `m` and the two VanderMaen laws at their parameter `n`. A lifetime calculation for a bounded law assigns any remaining survival to death at that endpoint. Check the hazard throughout your age range, since a formula can produce negative values for some parameter choices.
 
-Where there is no closed form for cumulative hazard, the package integrates numerically. See the [API reference](Reference.md) for all model families, parameters and the convergence controls on life expectancy.
+Where there is no closed form for cumulative hazard, the package integrates numerically. See the [mortality law reference](laws.md) for model families and parameters, and the [API reference](Reference.md#Survival,-decrement-and-lifetime) for the convergence controls on life expectancy.

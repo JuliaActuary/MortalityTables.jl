@@ -30,7 +30,7 @@ b = MT.rates(company; issue_age=61)
 
 At 62 the first policy has reached ultimate mortality and the second still has one select year. At 63 both use 0.06. The matrix tells the package exactly where selection ends. If you already have complete rows assembled with `MT.SelectMortality`, `MT.MortalityTable(rows, ultimate)` accepts them, but the resulting table cannot infer the boundary from the rates.
 
-These constructors declare that you're supplying annual probabilities of death per life. Divide rates quoted per thousand by 1,000 before construction. If you have survivor counts, see [converting counts to rates](Tables.md#Check-a-number-against-the-file).
+These constructors declare that you're supplying annual probabilities of death per life. Divide rates quoted per thousand by 1,000 before construction. If you have survivor counts, see [converting counts to rates](studies.md#Convert-survivor-counts-to-rates).
 
 ## A company improvement scale
 

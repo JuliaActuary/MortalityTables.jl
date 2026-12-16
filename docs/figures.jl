@@ -1,3 +1,5 @@
+using Printf: @sprintf
+
 # Documenter renders these in both themes. All labels and points use the examples' data.
 function improvement_figure(years, ages, period_rates)
     io = IOBuffer()
@@ -22,7 +24,7 @@ function improvement_figure(years, ages, period_rates)
             if i == j
                 println(io, """<rect x="$(x - 62)" y="$(y - 21)" width="124" height="42" rx="6" fill="none" stroke="#dc852a" stroke-width="3"/>""")
             end
-            rate = round(100 * period_rates[j][age]; digits=4)
+            rate = @sprintf("%.4f", 100 * period_rates[j][age])
             println(io, """<text x="$x" y="$(y + 6)" font-variant-numeric="tabular-nums">$rate%</text>""")
         end
     end
@@ -38,7 +40,8 @@ end
 function comparison_figure(ages, earlier, later)
     io = IOBuffer()
     x(a) = 65 + 535 * (a - first(ages)) / (last(ages) - first(ages))
-    y(q) = 250 - 2000 * q
+    top_percent = 12
+    y(q) = 250 - 200 * (100 * q / top_percent)
     print(io, """
     <div style="overflow-x:auto">
     <svg viewBox="0 0 640 324" style="display:block;min-width:460px;width:100%" role="img"
@@ -47,7 +50,7 @@ function comparison_figure(ages, earlier, later)
     <desc id="rates-desc">The 2017 table starts below the 2001 table, crosses it between ages 86 and 87 and ends above it at 89.</desc>
     <g fill="currentColor" font-size="15" text-anchor="middle">
     """)
-    for percent in 0:2:10
+    for percent in 0:2:top_percent
         h = y(percent / 100)
         print(io, """<path d="M65 $h H600" stroke="currentColor" opacity=".2"/>
         <text x="52" y="$(h+5)" text-anchor="end">$percent%</text>""")

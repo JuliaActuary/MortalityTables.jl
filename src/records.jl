@@ -1,5 +1,17 @@
 abstract type ActuarialTable end
 
+"""
+    ProbabilityBasis
+
+How a decrement probability accounts for other exits. Check `tableinfo(t).basis`
+before combining probabilities from different studies.
+
+- `ProbabilityBasis.Absolute` describes the event acting alone.
+- `ProbabilityBasis.Dependent` includes the effect of competing exits.
+- `ProbabilityBasis.Unknown` means the basis has not been established.
+- `ProbabilityBasis.NotApplicable` is used when no probability basis applies,
+  as for an improvement scale.
+"""
 module ProbabilityBasis
     @enum T Absolute Dependent Unknown NotApplicable
 end

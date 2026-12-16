@@ -8,7 +8,7 @@ We'll use MortalityTables.jl to find the right row and calculate survival. You c
 
 ## Set up Julia
 
-The examples use Julia 1.10 or later and MortalityTables 4. In the Julia REPL, press `]` to enter package mode. For a registered release, enter `add MortalityTables@4`. If you're trying version 4 from a local checkout before registration, use `develop /path/to/MortalityTables.jl` with the path to that checkout instead.
+The examples use Julia 1.10 or later and MortalityTables 4. In the Julia REPL, press `]` to enter package mode and enter `add MortalityTables@4`.
 
 Press Backspace to return to Julia. Check the installed version with `pkgversion(MT)` after the import below. If you're updating an existing calculation, see [Migrating from 3.x](migration.md).
 
@@ -22,7 +22,7 @@ import MortalityTables as MT
 vbt = MT.table(1118)
 info = MT.tableinfo(vbt)
 @assert vbt isa MT.SelectUltimateTable && info.age_basis == :age_nearest # hide
-(name=vbt.metadata.name, event=info.event, period=info.period, ages=info.age_basis)
+(event=info.event, period=info.period, ages=info.age_basis)
 ```
 
 Use the age at **issue** to choose a row. The result of `rates` is a vector indexed by **attained age**. Its first entry, `q[40]`, is the probability of death between ages 40 and 41. At 45 we need the sixth entry, `q[45]`.
@@ -64,8 +64,8 @@ The mean is about 19.29 years. A man who reaches 65 contributes all 20 years to 
 
 ## Where to go next
 
-1. [Choosing rates for a policy](Tables.md) explains how to identify a series, use grouped ages and check a rate against the published file. All 3,057 files in the bundled snapshot load, including lapse studies and improvement scales. Rules assigned the types without human review.
+1. [Choosing rates for a policy](Tables.md) shows how to find an ID, choose a series and use grouped ages. All 3,057 files in the bundled snapshot load. Rules assigned the types without human review.
 2. [Survival and life expectancy](survival.md) works through fractional years and shows when you can calculate a full remaining lifetime.
 3. [Mortality improvement](improvement.md) follows a retiree through successive calendar years. A table for everyone alive in 2025 and a table for one generation answer different questions.
 
-To investigate a change of basis, see [Comparing and adjusting rates](examples.md). For signatures and return values use the [API reference](Reference.md). [Design and internals](design.md) explains how the package checks that the right cells reach a calculation.
+For lapse studies, claim termination rates and survivor counts, see [Reading other SOA studies](studies.md). To investigate a change of basis, see [Comparing and adjusting rates](examples.md). For signatures and return values use the [API reference](Reference.md). [Design and internals](design.md) explains how the package checks that the right cells reach a calculation.

@@ -4,7 +4,7 @@ _point_in_scale_and_select(table, issue_age, attained_age) =
     (table.select[issue_age][attained_age], table.select[attained_age][attained_age])
 
 """
-dukes_macdonald1(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald1(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
     dukes_macdonald1(table, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
 
 Estimate mortality after excess lapses. Method 1 spreads the mortality shortfall
@@ -27,7 +27,7 @@ dukes_macdonald1(table, issue_age, attained_age, base_lapses, total_lapses, effe
   dukes_macdonald1(_point_in_scale_and_select(table, issue_age, attained_age)..., base_lapses, total_lapses, effectiveness)
 
 """
-dukes_macdonald2(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald2(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
     dukes_macdonald2(table, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
 
 Estimate mortality after excess lapses. Method 2 spreads the mortality shortfall
@@ -51,7 +51,7 @@ dukes_macdonald2(table, issue_age, attained_age, base_lapses, total_lapses, effe
   dukes_macdonald2(_point_in_scale_and_select(table, issue_age, attained_age)..., base_lapses, total_lapses, effectiveness)
 
 """
-dukes_macdonald3(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald3(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
     dukes_macdonald3(table, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
 
 Estimate mortality after excess lapses. Method 3 spreads the mortality shortfall

@@ -74,12 +74,28 @@ julia> (t.select[60][62], t.select[61][62])
 """
 abstract type MortalityTable <: ActuarialTable end
 
+"""
+    SelectUltimateTable
+
+Annual death probabilities that depend on issue age and duration during selection,
+then on attained age alone. For exact issue ages, `t.select[x][a]` gives the rate
+at age `a` for a life issued at `x`. For grouped issue ages use [`rates`](@ref)
+with the actual issue age. The ultimate rates are indexed by attained age in
+`t.ultimate`. Construct a table with [`MortalityTable`](@ref).
+"""
 struct SelectUltimateTable{S,U} <: MortalityTable
     select::S
     ultimate::U
     metadata::TableMetaData
 end
 
+"""
+    UltimateTable
+
+Annual death probabilities indexed by attained age alone. `t.ultimate[x]` applies
+from age `x` to age `x+1`. Use [`rates`](@ref) to check and copy a range of ages.
+Construct a table with [`MortalityTable`](@ref).
+"""
 struct UltimateTable{U} <: MortalityTable
     ultimate::U
     metadata::TableMetaData

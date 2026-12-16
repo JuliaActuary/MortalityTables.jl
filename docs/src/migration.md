@@ -33,7 +33,7 @@ chosen = reduce(vcat, mortality_components.([1118, 1701, 3142]))
 [(c.id, c.key) for c in chosen]
 ```
 
-Of the 1,729 previously readable files with mortality-related content codes, 1,696 still give mortality tables. Another 32 now give `DataTable`, including six composite benefit series. Table 950 describes remarriage. Check the [release notes](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/NEWS.md) for the IDs and the [file-by-file comparison](https://github.com/JuliaActuary/MortalityTables.jl/blob/e8d7c69/data/migration.tsv) for your own tables.
+Of the 1,729 previously readable files with mortality-related content codes, 1,696 still give mortality tables. Another 32 now give `DataTable`, including six composite benefit series. Table 950 describes remarriage. Check the [release notes](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/NEWS.md) for the IDs and the [file-by-file comparison](https://github.com/JuliaActuary/MortalityTables.jl/blob/master/data/migration.tsv) for your own tables.
 
 ## Match the actual issue age
 
@@ -88,8 +88,9 @@ If a terminal rate exceeds one, fixing the endpoint alone cannot make that rate 
 | `MT.table(name; source_map=my_ids)` | `MT.table(my_ids[name])` for a dictionary of integer IDs | Resolve custom aliases before loading. |
 | `MT.readXTbML(path)` | `raw = MT.rawtable(path)`, then `MT.MortalityTable(raw)` for a supported mortality file | A local file has no bundled interpretation. Check that the values are annual probabilities per one. |
 | `MT.read_tables(dir)[name]` | `MT.read_tables(dir)[relpath(path, dir)]` | Paths distinguish files with duplicate names. External results are unresolved. |
-| `MT.read_tables()[name]` | `MT.read_tables()["t1118.xml"]` for ID 1118, or just `MT.table(1118)` | The bundled dictionary uses filenames and returns classified results. |
 | Mutate `MT.table(id)` and load it again elsewhere | Keep the edited object or pass an adjusted vector explicitly | Each call owns its arrays, so one scenario cannot change another by editing a cached table. |
+
+In 3.0.0, `MT.read_tables()` stopped with an `ArgumentError` when the reader encountered a bundled file with more than two blocks. In 4.x it returns the full catalogue keyed by filename. Use `files["t1118.xml"]` if you've already loaded it as `files`, or `MT.table(1118)` to load just that file.
 
 ```@example upgrade
 name = "1971-72 LIMRA Lapse Table – High Early Cash Value Insurance"
@@ -102,6 +103,17 @@ A shared name can even conflict with a block description. Check the study before
 
 ## Separate the data refresh from the reader change
 
-If you're coming from the 2020 snapshot, compare the two 3.x columns in the ledger first. This isolates source changes before you compare readers on the 2026 snapshot. In particular, the SOA relabelled ages 0–90 as 15–104 in 3601–3604, and changed the age-20 amount in 2843 from 512 to 5.12. The older names of 987 and 991 still work.
+If you're coming from the 2020 snapshot, compare the two 3.x columns in the ledger first. This isolates source changes before you compare readers on the 2026 snapshot.
+
+In the Manulife extension tables (3601–3604), the SOA moved the first 90 ultimate rates from ages 0–89 to ages 15–104. Each file lost its old age-90 rate. For example, in 3601 the rates of 0.00068 at age 0 and 0.41557 at age 89 now appear at ages 15 and 104. The old age-90 rate of 0.43536 has no corresponding entry.
+
+Two rates also changed in value. If you're reconciling the shifted series, these are the only differences among the 90 retained entries in each file.
+
+| Table | Age 71 in 2020 | Age 86 in 2026 |
+|:---|---:|---:|
+| 3602 | 0.09391001 | 0.09391 |
+| 3604 | 0.09858001 | 0.09858 |
+
+The SOA also changed the age-20 amount in 2843 from 512 to 5.12. The older names of 987 and 991 still work.
 
 The [catalogue guide](Tables.md) explains which classifications still need review. Keep a record of the ID, component key, source and any adjustments when reconciling production results.

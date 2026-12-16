@@ -266,6 +266,13 @@ function table(::Type{T}, key) where {T <: ActuarialTable}
     other isa T && return other
     throw(ArgumentError("$key gives $(nameof(typeof(t))), no reviewed $T interpretation"))
 end
+"""
+    get_SOA_table(key)
+    get_SOA_table(T, key)
+
+Exported alias for [`table`](@ref). Load a bundled file by integer SOA ID or
+unambiguous name. The result can be a [`TableSet`](@ref) or a single component.
+"""
 const get_SOA_table = table
 tableinfo(k::Union{Int, AbstractString}) = tableinfo(table(k))
 
