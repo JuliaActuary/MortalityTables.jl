@@ -117,6 +117,25 @@ end
     @test MT.rates(MortalityTable(t.select, u); issue_age = 40)[42] == 0.4
 end
 
+@testset "A location can be read, and a path has the type of its rates" begin
+    t = MT.table(1118)
+    # the row for issue age 99 ends at 120, before its 25 select years do
+    @test t[MT.locate(t, (issue_age = 99, duration = 22))] == 1
+    @test_throws KeyError MT.locate(t, (issue_age = 99, duration = 23))
+    for x in 95:99, d in 1:30
+        x + d - 1 <= 120 && @test !ismissing(t[MT.locate(t, (issue_age = x, duration = d))])
+        x + d - 1 > 120 && @test_throws KeyError MT.locate(t, (issue_age = x, duration = d))
+    end
+    @test (@inferred MT.rates(t; issue_age = 40)) isa AbstractVector{Float64}
+    @test (@inferred MT.rates(MT.table(352); issue_age = 13)) isa AbstractVector{Float64}
+    @test (@inferred MT.rates(MT.table(1701); issue_age = 40, years = 5)) isa AbstractVector{Float64}
+    # two number types in one table: each rate keeps its own
+    q = (2^54 - 1) // 2^54   # rounds to one as a Float64
+    @test MT.rates(MortalityTable([[q]], [0.25]); issue_age = 1)[1] === q
+    w = MT.DecrementTable(Union{Rational{Int}, Float64}[q, 0.25]; event = :lapse)
+    @test MT.rates(w; issue_age = 40, years = 1)[40] === q
+end
+
 @testset "Rates supplied by hand have their own interpretation" begin
     # reusing a bundled table's metadata copies its description, not its source or ages
     t = MT.table(1)
@@ -223,6 +242,20 @@ end
     t = MT.MortalityTable([0.01 0.02 0.03], MT.UltimateMortality([0.2, 0.3]; start_age = 40); start_age = 40)
     p = MT.improve(t, MT.ImprovementScale([0.0, 0.0, 0.5]; ages = 40:42); base_year = 2020, year = 2021)
     @test p.select[40] == MT.UltimateMortality([0.01, 0.02, 0.015]; start_age = 40)
+
+    # a projection has the precision of the more precise of rates and scale
+    project(q, m, years) = MT.improve(MT.MortalityTable([q]), MT.ImprovementScale([m]); base_year = 2020, year = 2020 + years).ultimate[1]
+    @test project(0.5, 2.0f0^-26, 1) == 0.5 * (1 - 2.0^-26)
+    @test project(2.0^-65, -1, 64) == 0.5          # 2^64 overflows an Int
+    q = (2^54 - 1) // 2^54
+    @test project(q, 0.01, 0) === q                # no years, no change
+    # the repeated ultimate rates of a select row are still the ultimate's
+    t = MT.MortalityTable(reshape([0.1], 1, 1), Float32[0.2, 0.3]; start_age = 1)
+    p = MT.improve(t, MT.ImprovementScale(Float32[0.1, 0.1]); base_year = 2020, year = 2021)
+    @test MT.rates(p; issue_age = 1)[2] == p.ultimate[2] ≈ 0.27
+    # a cohort needs no rate from before its starting age
+    t = MT.MortalityTable([missing 0.2], [0.1, 0.2, 0.3]; start_age = 1)
+    @test MT.cohort(t, MT.ImprovementScale(zeros(3)); issue_age = 1, age = 2, last_age = 2, base_year = 2020, year = 2020).ultimate[2] == 0.2
 end
 
 @testset "Event and layout exceptions" begin

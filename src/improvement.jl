@@ -21,10 +21,10 @@ function _projection_year(base, base_year, year, extrapolation)
     return by
 end
 
-# `factor(age, year)`: the share of a death rate left after the improvements of the years
-# `from + 1` through `year`, for any `year` up to `last_year`. A scale without a year axis is one
-# column that applies in every year.
-function _improvement_factor(scale, from, last_year, extrapolation)
+# `improved(q, age, year)`: the rate `q` at `age` after the improvements of the years `from + 1`
+# through `year`, for any `year` up to `last_year`. A scale without a year axis is one column that
+# applies in every year.
+function _improver(base, scale, from, last_year, extrapolation)
     axs = tableinfo(scale).axes
     index(axis, x) = _position(axis, _covered_label(scale, axis, x, true))
     columns = map((from + 1):last_year) do y
@@ -33,21 +33,20 @@ function _improvement_factor(scale, from, last_year, extrapolation)
         index(axs[2], y)
     end
     values = reshape(collect(scale.values), length(axs[1].labels), :)
-    return function (age, year)
-        year == from && return one(float(nonmissingtype(eltype(values))))
+    T = float(promote_type(_path_type(base), nonmissingtype(eltype(values))))
+    return function (q, age, year)
+        _israte(q) || throw(DomainError(q, "invalid base rate at $age"))
+        year == from && return q
         row = index(axs[1], age)
-        return prod(1:(year - from)) do k
+        r = T(q)
+        for k in 1:(year - from)
             m = values[row, columns[k]]
             !ismissing(m) && isfinite(m) && m <= 1 || throw(DomainError(m, "invalid improvement at ($age,$(from + k))"))
-            1 - m
+            r *= 1 - T(m)
         end
+        0 <= r <= 1 || throw(DomainError(r, "invalid projected rate at ($age,$year)"))
+        return r
     end
-end
-function _improved(q, factor, age, year)
-    0 <= q <= 1 || throw(DomainError(q, "invalid base rate at $age"))
-    r = q * factor
-    0 <= r <= 1 || throw(DomainError(r, "invalid projected rate at ($age,$year)"))
-    return r
 end
 
 function _projection_info(base, scale, op, params; kwargs...)
@@ -80,26 +79,23 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
         base, scale, :improve, (; base_year = by, year, extrapolation, last_age); axes = axs,
         base_year = year, time_basis = TimeBasis.Period
     )
-    factor = _improvement_factor(scale, by, year, extrapolation)
-    projectrow(row, stop = lastindex(row)) = OffsetArray(
-        map(firstindex(row):stop) do a
-            ismissing(row[a]) ? missing : _improved(row[a], factor(a, year), a, year)
-        end, firstindex(row) - 1
-    )
-    u = projectrow(base.ultimate, stop)
-    base isa UltimateTable && return UltimateTable(u, info, base.metadata)
+    improved = _improver(base, scale, by, year, extrapolation)
+    project(q, a) = ismissing(q) ? missing : improved(q, a, year)
+    ultimate = OffsetArray([project(base.ultimate[a], a) for a in firstindex(base.ultimate):stop], firstindex(base.ultimate) - 1)
+    base isa UltimateTable && return UltimateTable(ultimate, info, base.metadata)
     base.select isa GroupedRows && throw(ArgumentError("grouped ages require cohort with actual issue_age"))
     rows = map(firstindex(base.select):lastindex(base.select)) do x
-        row = base.select[x]
-        ismissing(row) && return missing
-        if length(axs) == 3
-            for a in (x + last(axs[2].labels)):lastindex(row)
-                isequal(row[a], base.ultimate[a]) || throw(ArgumentError("inconsistent tail at ($x,$a)"))
-            end
-        end
-        projectrow(row)
+        ismissing(base.select[x]) && return missing
+        row, tail = _row(base, x)
+        # a repeated ultimate rate stays the ultimate's, whatever the two number types
+        OffsetArray(
+            map(firstindex(row):lastindex(row)) do a
+                q = _rate(base, row, tail, x, a)
+                a >= tail && checkbounds(Bool, ultimate, a) ? ultimate[a] : project(q, a)
+            end, firstindex(row) - 1
+        )
     end
-    return SelectUltimateTable(OffsetArray(collect(rows), firstindex(base.select) - 1), u, info, base.metadata)
+    return SelectUltimateTable(OffsetArray(collect(rows), firstindex(base.select) - 1), ultimate, info, base.metadata)
 end
 
 """
@@ -118,11 +114,10 @@ function cohort(
     by = _projection_year(base, base_year, year, extrapolation)
     base isa SelectUltimateTable && isnothing(issue_age) && throw(ArgumentError("supply issue_age"))
     x = something(issue_age, age)
-    path = rates(base; issue_age = x, years = isnothing(last_age) ? nothing : last_age - x + 1, allow_open_band)
-    stop = lastindex(path)
+    stop = something(last_age, covered_through(base; issue_age = x) - 1)
     x <= age <= stop || throw(ArgumentError("invalid cohort ages"))
-    factor = _improvement_factor(scale, by, year + stop - age, extrapolation)
-    q = [_improved(path[a], factor(a, year + a - age), a, year + a - age) for a in age:stop]
+    improved = _improver(base, scale, by, year + stop - age, extrapolation)
+    q = map(a -> improved(base[locate(base, (issue_age = x, attained_age = a); allow_open_band)], a, year + a - age), age:stop)
     info = _projection_info(
         base, scale, :cohort, (; base_year = by, age, year, issue_age, last_age = stop, extrapolation, allow_open_band);
         axes = (TableAxis(:attained_age, age:stop),), base_year = year, anchor_age = age, time_basis = TimeBasis.Cohort

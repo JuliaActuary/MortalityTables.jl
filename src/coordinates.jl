@@ -111,7 +111,7 @@ function DecrementTable(
     period > zero(period) || throw(ArgumentError("period must be positive"))
     basis == ProbabilityBasis.NotApplicable && throw(ArgumentError("probabilities need a basis or Unknown"))
     a = axis isa TableAxis ? axis : TableAxis(axis, axes(v, 1))
-    length(a.labels) == length(v) || throw(DimensionMismatch("rate labels"))
+    length(a.labels) == length(v) > 0 || throw(DimensionMismatch("expected a rate for each label"))
     info = TableInfo(; measure = :probability, event, period, basis, age_basis, axes = (a,))
     return DecrementTable(_store(collect(v), (a,)), info, TableMetaData())
 end
@@ -172,13 +172,32 @@ function _mapcoords(t, axs, c, allow)
     end
     return (; labels...)
 end
+# A select table stores either complete rows by exact issue age or a grid by label.
+_hasrows(t) = t isa SelectUltimateTable && !(t.select isa GroupedRows)
+
+# The stored row for issue age `x`, and the first age at which it repeats the ultimate rates.
+# Preassembled rows do not record that age.
+@inline function _row(t::SelectUltimateTable, x)
+    checkbounds(Bool, t.select, x) || _unsupported(t, :issue_age, x, axes(t.select, 1))
+    row = t.select[x]
+    ismissing(row) && throw(ArgumentError("missing row at issue age $x"))
+    axs = t.info.axes
+    return row, length(axs) == 3 ? x + Int(last(axs[2].labels))::Int : typemax(Int)
+end
+# The rate at age `a` of a row. A repeated ultimate rate must still equal the ultimate's.
+@inline function _rate(t, row, tail, x, a)
+    q = row[a]
+    a >= tail && checkbounds(Bool, t.ultimate, a) && !isequal(q, t.ultimate[a]) && _inconsistent(t, x, a)
+    return q
+end
+@noinline _inconsistent(t, x, a) =
+    throw(ArgumentError("$(_table_name(t)) inconsistent ultimate at age $a in issue row $x"))
+
 function _selectcell(t, c)
-    if t isa SelectUltimateTable && !(t.select isa GroupedRows)
+    if _hasrows(t)
         length(c) == 2 && haskey(c, :issue_age) && haskey(c, :duration) ||
             throw(ArgumentError("expected issue_age and duration"))
-        row = t.select[c.issue_age]
-        ismissing(row) && throw(ArgumentError("missing selected row $(c.issue_age)"))
-        return row[c.issue_age + c.duration - 1]
+        return first(_row(t, c.issue_age))[c.issue_age + c.duration - 1]
     end
     v = t isa SelectUltimateTable ? t.select.values : t.values.select
     return _lookup(v, _axes(t, :select), c)
@@ -237,12 +256,15 @@ function locate(t::ActuarialTable, actual::NamedTuple; select = true, allow_open
         end
         (isnothing(x) || isnothing(d)) && throw(ArgumentError("need issue_age and duration or attained_age"))
         label = _covered_label(t, first(axs), x, allow_open_band)
-        if length(axs) == 2 || d <= last(axs[2].labels)
+        if _hasrows(t)
+            row, tail = _row(t, x)
+            if age < tail
+                checkbounds(Bool, row, age) || _unsupported(t, :attained_age, age, axes(row, 1))
+                return (select = (issue_age = label, duration = d),)
+            end
+            checkbounds(Bool, row, age) && _rate(t, row, tail, x, age)
+        elseif length(axs) == 2 || d <= last(axs[2].labels)
             return (select = (issue_age = label, duration = d),)
-        end
-        if t isa SelectUltimateTable && !(t.select isa GroupedRows) && checkbounds(Bool, t.ultimate, age)
-            isequal(t.select[x][age], t.ultimate[age]) ||
-                throw(ArgumentError("inconsistent ultimate at age $age in issue row $x"))
         end
     end
     if t isa MortalityTable || _regions(t)
@@ -308,13 +330,8 @@ This describes the available age range. Use `rates` to validate the cells on a
 particular path and `omega` for the final label of a shortened vector.
 """
 function covered_through(t::MortalityTable; issue_age, select = true)
-    if select && t isa SelectUltimateTable && !(t.select isa GroupedRows)
-        checkbounds(Bool, t.select, issue_age) || _unsupported(t, :issue_age, issue_age, axes(t.select, 1))
-        row = t.select[issue_age]
-        ismissing(row) && throw(ArgumentError("missing row at issue age $issue_age"))
-        return lastindex(row) + 1
-    end
-    return lastindex(t.ultimate) + 1
+    v = select && _hasrows(t) ? first(_row(t, issue_age)) : t.ultimate
+    return lastindex(v) + 1
 end
 
 """
@@ -347,37 +364,44 @@ function rates(
             throw(ArgumentError("issue_year $issue_year conflicts with the cohort, which is aged $issue_age in $cohort_year"))
     end
     if t isa MortalityTable && all(_exact, info.axes)
-        if select && t isa SelectUltimateTable && !(t.select isa GroupedRows)
-            checkbounds(Bool, t.select, issue_age) || _unsupported(t, :issue_age, issue_age, axes(t.select, 1))
-            row = t.select[issue_age]
-            ismissing(row) && throw(ArgumentError("missing row at issue age $issue_age"))
-            tail = length(info.axes) == 3 ? issue_age + last(info.axes[2].labels) : nothing
-            return _exact_rates(t, row, issue_age, years, tail)
-        elseif !select || t isa UltimateTable
-            return _exact_rates(t, t.ultimate, issue_age, years, nothing)
+        if select && _hasrows(t)
+            row, tail = _row(t, issue_age)
+            return _exact_rates(t, row, tail, issue_age, years)
         end
+        (!select || t isa UltimateTable) && return _exact_rates(t, t.ultimate, typemax(Int), issue_age, years)
     end
     if isnothing(years)
         t isa MortalityTable || throw(ArgumentError("specify years"))
         years = covered_through(t; issue_age, select) - issue_age
     end
     years isa Integer && years > 0 || throw(ArgumentError("need a positive horizon"))
-    if select && t isa SelectUltimateTable && length(info.axes) == 2
-        checkbounds(Bool, t.select, issue_age) || _unsupported(t, :issue_age, issue_age, axes(t.select, 1))
-        row = t.select[issue_age]
-        ismissing(row) && throw(ArgumentError("missing row at issue age $issue_age"))
-    end
-    q = map(0:(years - 1)) do k
-        actual = (; issue_age, duration = k + 1, attained_age = issue_age + k)
-        isnothing(issue_year) || (actual = (; actual..., calendar_year = issue_year + k))
+    q = Vector{_path_type(t)}(undef, years)
+    for k in 1:years
+        actual = (; issue_age, duration = k, attained_age = issue_age + k - 1)
+        isnothing(issue_year) || (actual = (; actual..., calendar_year = issue_year + k - 1))
         cell = locate(t, actual; select, allow_open_band)
         v = t[cell]
-        !ismissing(v) && isfinite(v) && 0 <= v <= 1 ||
-            throw(DomainError(v, "$(info.event) at policy year $(k + 1), age $(issue_age + k), $cell"))
-        v
+        _israte(v) || throw(DomainError(v, "$(info.event) at policy year $k, age $(issue_age + k - 1), $cell"))
+        q[k] = v
     end
-    return OffsetArray(q, issue_age - 1)
+    return _by_age(q, issue_age)
 end
+
+# The type of a checked rate follows from the table's type alone, so `rates` can be inferred.
+_path_type(t::UltimateTable) = _path_type(typeof(t.ultimate))
+_path_type(t::SelectUltimateTable) = Union{_path_type(typeof(t.select)), _path_type(typeof(t.ultimate))}
+_path_type(t::DecrementTable) = _path_type(typeof(t.values))
+_path_type(::Type{GroupedRows{A}}) where {A} = _path_type(A)
+_path_type(::Type{Regions{S, U}}) where {S, U} = Union{_path_type(S), _path_type(U)}
+function _path_type(::Type{A}) where {A}
+    A isa Union && return Union{_path_type(A.a), _path_type(A.b)}   # rows stored in two types
+    A <: AbstractArray || return A
+    return _path_type(nonmissingtype(eltype(A)))
+end
+# Checked rates indexed by attained age. An array built by hand can have an abstract element type,
+# which is narrowed to the type of the rates it holds.
+_by_age(q::Vector{T}, first_age) where {T} = OffsetArray(isconcretetype(T) ? q : map(identity, q), first_age - 1)
+_israte(q) = !ismissing(q) && isfinite(q) && 0 <= q <= 1
 
 Base.isequal(a::Regions, b::Regions) = isequal(a.select, b.select) && isequal(a.ultimate, b.ultimate)
 _hash_rates(r::Regions, h::UInt) = _hash_rates(r.ultimate, _hash_rates(r.select, h))
@@ -420,22 +444,17 @@ Base.show(io::IO, ::MIME"text/plain", t::Union{ValueTable, TableSet}) = show(io,
 
 # Fast path for consecutive exact ages. Only inspect the requested horizon.
 _exact(a) = a.labels isa UnitRange && a.coverage.kind == LabelCoverage.Exact && isempty(a.coverage.bounds)
-function _exact_rates(t, row, x, years, tail)
+function _exact_rates(t, row, tail, x, years)
     checkbounds(Bool, row, x) || _unsupported(t, :attained_age, x, axes(row, 1))
     n = isnothing(years) ? lastindex(row) - x + 1 : years
     n isa Integer && n > 0 || throw(ArgumentError("need a positive horizon"))
     stop = Base.checked_add(x, n - 1)
     stop <= lastindex(row) || _unsupported(t, :attained_age, stop, axes(row, 1))
-    T = nonmissingtype(eltype(row))
-    out = Vector{T}(undef, n)
+    out = Vector{nonmissingtype(eltype(row))}(undef, n)
     for a in x:stop
-        q = row[a]
-        if !isnothing(tail) && a >= tail && !isequal(q, t.ultimate[a])
-            throw(ArgumentError("$(_table_name(t)) inconsistent ultimate at age $a in issue row $x"))
-        end
-        !ismissing(q) && isfinite(q) && 0 <= q <= 1 ||
-            throw(DomainError(q, "$(_table_name(t)) death at policy year $(a - x + 1), age $a"))
+        q = _rate(t, row, tail, x, a)
+        _israte(q) || throw(DomainError(q, "$(_table_name(t)) death at policy year $(a - x + 1), age $a"))
         out[a - x + 1] = q
     end
-    return OffsetArray(out, x - 1)
+    return _by_age(out, x)
 end
