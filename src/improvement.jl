@@ -24,7 +24,7 @@ end
 # `improved(q, age, year)`: the rate `q` at `age` after the improvements of the years `from + 1`
 # through `year`, for any `year` up to `last_year`. A scale without a year axis is one column that
 # applies in every year.
-function _improver(base, scale, from, last_year, extrapolation)
+function _improver(scale, from, last_year, extrapolation)
     axs = tableinfo(scale).axes
     index(axis, x) = _position(axis, _covered_label(scale, axis, x, true))
     columns = map((from + 1):last_year) do y
@@ -33,11 +33,12 @@ function _improver(base, scale, from, last_year, extrapolation)
         index(axs[2], y)
     end
     values = reshape(collect(scale.values), length(axs[1].labels), :)
-    T = float(promote_type(_path_type(base), nonmissingtype(eltype(values))))
     return function (q, age, year)
         _israte(q) || throw(DomainError(q, "invalid base rate at $age"))
         year == from && return q
         row = index(axs[1], age)
+        # found here, because Julia 1.10 cannot infer the result from a type that a closure captured
+        T = float(promote_type(typeof(q), nonmissingtype(eltype(values))))
         r = T(q)
         for k in 1:(year - from)
             m = values[row, columns[k]]
@@ -79,7 +80,7 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
         base, scale, :improve, (; base_year = by, year, extrapolation, last_age); axes = axs,
         base_year = year, time_basis = TimeBasis.Period
     )
-    improved = _improver(base, scale, by, year, extrapolation)
+    improved = _improver(scale, by, year, extrapolation)
     project(q, a) = ismissing(q) ? missing : improved(q, a, year)
     ultimate = OffsetArray([project(base.ultimate[a], a) for a in firstindex(base.ultimate):stop], firstindex(base.ultimate) - 1)
     base isa UltimateTable && return UltimateTable(ultimate, info, base.metadata)
@@ -116,7 +117,7 @@ function cohort(
     x = something(issue_age, age)
     stop = something(last_age, covered_through(base; issue_age = x) - 1)
     x <= age <= stop || throw(ArgumentError("invalid cohort ages"))
-    improved = _improver(base, scale, by, year + stop - age, extrapolation)
+    improved = _improver(scale, by, year + stop - age, extrapolation)
     q = map(a -> improved(base[locate(base, (issue_age = x, attained_age = a); allow_open_band)], a, year + a - age), age:stop)
     info = _projection_info(
         base, scale, :cohort, (; base_year = by, age, year, issue_age, last_age = stop, extrapolation, allow_open_band);

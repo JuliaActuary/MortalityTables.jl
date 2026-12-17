@@ -68,6 +68,8 @@ end
     @test MT.improve(base, mp; year = 2012).ultimate == base.ultimate
     p = MT.improve(base, mp; year = 2025)
     @test p.ultimate[65] ≈ 0.010864720731729
+    improved = MT._improver(mp, 2012, 2025, :source)
+    @test (@inferred improved(base.ultimate[65], 65, 2025)) === p.ultimate[65]
     @test MT.improve(MT.improve(base, mp; year = 2020), mp; year = 2025).ultimate ≈ p.ultimate
     @test MT.tableinfo(p).base_year == 2025
     @test_throws ArgumentError MT.improve(base, mp; year = 2025, base_year = 2021)
@@ -263,6 +265,7 @@ end
     t = MT.MortalityTable(reshape([0.1], 1, 1), Float32[0.2, 0.3]; start_age = 1)
     p = MT.improve(t, MT.ImprovementScale(Float32[0.1, 0.1]); base_year = 2020, year = 2021)
     @test MT.rates(p; issue_age = 1)[2] == p.ultimate[2] ≈ 0.27
+    @test p.select[1][1] === 0.1 * (1 - Float64(0.1f0))   # and its select rates keep their precision
     # a cohort needs no rate from before its starting age
     t = MT.MortalityTable([missing 0.2], [0.1, 0.2, 0.3]; start_age = 1)
     @test MT.cohort(t, MT.ImprovementScale(zeros(3)); issue_age = 1, age = 2, last_age = 2, base_year = 2020, year = 2020).ultimate[2] == 0.2
