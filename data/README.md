@@ -28,5 +28,5 @@ Among 1,717 direct mortality results, 956 paths reach extinction, 758 require a 
 ## Refreshing the snapshot
 
 1. Compare the archive digest, file list and per-file hashes with the registry. Recheck changed sources, descriptions, contradictory metadata, scales, axis bounds, exposure conventions and blank cells before updating rows. Review changed keys for compatibility.
-2. Check that the artifact tree in `Artifacts.toml` and `ARTIFACT_TREE` match. Run the full tests. The catalogue test reads all files and compares each source cell with its stored destination after scaling and reindexing. Only blank padding past the supported terminal age can be absent from an assembled row.
+2. Point `Artifacts.toml` at the new archive. Run the full tests. The catalogue test reads all files and compares each source cell with its stored destination after scaling and reindexing. Only blank padding past the supported terminal age can be absent from an assembled row.
 3. Repeat the comparison by ID. Record changed assumptions, errors and values in the ledger. Retain a regression fixture for each changed rule. Review classification evidence and outstanding unresolved measures before publishing.

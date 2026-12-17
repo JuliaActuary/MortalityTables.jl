@@ -97,7 +97,7 @@ i = findfirst(==(99), block.labels[1])
 
 ### What the source record proves
 
-A bundled component's `SOASource` records its ID, blocks, content digest, interpretation digest and archive tree. Equality uses the first four. Refreshing an unrelated file should leave this component's source equal. A computed result instead carries a `Derivation` with the operation, input sources and parameters. This keeps a link to the calculation without retaining every input table in memory.
+A bundled component's `SOASource` records its ID, its blocks, the SHA-256 of its file and the SHA-256 of its rows in the registry. Two sources are equal if all four match. Refreshing an unrelated file leaves this component's source equal. A correction anywhere in the component's own file, or in the registry rows that interpret it, gives it a new source. In a file with several components, a correction to one block therefore changes the source of every component. A computed result instead carries a `Derivation` with the operation, input sources and parameters. This keeps a link to the calculation without retaining every input table in memory.
 
 A local file can have the same ID as a bundled one. Looking up its interpretation by ID would incorrectly certify any edits. We keep its supplied metadata and leave the source unset. Conversely, editing an array in a loaded table leaves the original source record intact. The record describes what we loaded and cannot certify later mutations.
 

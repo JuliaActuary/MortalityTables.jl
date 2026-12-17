@@ -64,16 +64,15 @@ struct TableAxis
     end
 end
 
+# Where a bundled table comes from: the blocks of an SOA file, the hash of that file, and the hash
+# of the table's rows in data/*.tsv, which say how to interpret those blocks. Two sources are equal
+# if all four fields are.
 struct SOASource
     id::Int
     blocks::Tuple{Vararg{Int}}
-    content::String
-    registry::String
-    artifact::String
+    file_sha256::String
+    registry_sha256::String
 end
-_identity(s::SOASource) = (s.id, s.blocks, s.content, s.registry)
-Base.:(==)(a::SOASource, b::SOASource) = _identity(a) == _identity(b)
-Base.hash(s::SOASource, h::UInt) = hash(_identity(s), h)
 struct Derivation
     op::Symbol
     inputs::Tuple{Vararg{Union{Nothing, SOASource, Derivation}}}

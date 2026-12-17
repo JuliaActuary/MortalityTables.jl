@@ -47,7 +47,7 @@ tableinfo
 | `basis` | Check [`ProbabilityBasis`](@ref) to see whether other exits are already reflected in the rate. |
 | `age_basis` | `:age_nearest`, `:age_last` or `nothing` when unspecified. |
 | `time_basis`, `base_year`, `anchor_age` | A period represents a calendar year. A cohort pairs its starting year with its starting age. The time basis can also be `Unspecified`. |
-| `source`, `notes` | An `SOASource` identifies the file and blocks. A `Derivation` identifies the operation, input sources and parameters. Hand-built rates can have `nothing` here. Check notes for exceptions. |
+| `source`, `notes` | An `SOASource` identifies the file, its blocks and the registry rows that interpret them. A `Derivation` identifies the operation, input sources and parameters. Hand-built rates can have `nothing` here. Check notes for exceptions. |
 
 ```@docs
 ProbabilityBasis

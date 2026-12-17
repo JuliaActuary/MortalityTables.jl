@@ -159,18 +159,28 @@ end
     @test_throws ArgumentError MortalityTable(zeros(1, 0), [0.1]; start_age = 1)
 end
 
+@testset "A source identifies a file and its interpretation" begin
+    a, b = MT.tableinfo(1118).source, MT.tableinfo(1118).source
+    @test a == b && hash(a) == hash(b)
+    @test a.file_sha256 == bytes2hex(open(MT.sha256, MT.table(1118).metadata.source_path))
+    # another file, other blocks or another interpretation is another source
+    @test a != MT.SOASource(a.id, a.blocks, "0", a.registry_sha256)
+    @test a != MT.SOASource(a.id, (1,), a.file_sha256, a.registry_sha256)
+    @test a != MT.SOASource(a.id, a.blocks, a.file_sha256, "0")
+    # components of one file share its hash and have their own registry rows
+    employee, disabled = (MT.tableinfo(MT.table(3142)[k]).source for k in (:employee, :disabled_retiree))
+    @test employee.file_sha256 == disabled.file_sha256
+    @test employee.registry_sha256 != disabled.registry_sha256
+    @test allunique(values(MT._REGISTRY_HASHES))
+    @test length(MT._REGISTRY_HASHES) == sum(length, values(MT._REGISTRY))
+end
+
 @testset "Independent components and unsupported exits" begin
     for id in (1549, 1926:1936...)
         t = MT.table(id)
         c = t isa MT.TableSet ? t[1] : t
         @test MT.tableinfo(c).event == :total_termination
     end
-    raw = MT.rawtable(3142)
-    a = MT._content_digest(raw, (3,))
-    raw.blocks[1].values[1] = 0.91
-    @test MT._content_digest(raw, (3,)) == a
-    raw.blocks[3].values[1] = 0.91
-    @test MT._content_digest(raw, (3,)) != a
     @test_throws ArgumentError MT.rates(MT.table(1118); issue_age = -1)
     @test_throws ArgumentError MT.DecrementTable([0.12]; event = :lapse, basis = MT.ProbabilityBasis.NotApplicable)
     @test_throws ArgumentError MT.TableAxis(:duration, 1:3, MT.AxisCoverage(MT.LabelCoverage.Exact, (2 => MT.LabelInterval(2, 4),)))

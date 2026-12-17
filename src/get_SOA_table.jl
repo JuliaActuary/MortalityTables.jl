@@ -1,5 +1,4 @@
 # The registry describes the artifact. There is no identity inference for external files.
-const ARTIFACT_TREE = "5edc97f38ebd48e5d040a720f9bd9afd43f299d2"
 struct Recipe
     fields::Vector{String}
     blocks::Vector{Tuple{Int, Symbol, Int, Int, Int}}
@@ -70,6 +69,17 @@ function _registry()
     return components, index
 end
 const _REGISTRY, table_source_map = _registry()
+# The hash of each component's rows in the three files, without the column that holds the hash of
+# the SOA's file. A table's source changes with its interpretation.
+function _registry_hashes()
+    rows = Dict{Tuple{Int, Symbol}, Vector{String}}()
+    for name in ("components", "blocks", "coverage"), r in _records(name)
+        fields = name == "components" ? r[1:15] : r
+        push!(get!(rows, (parse(Int, r[1]), Symbol(r[2])), String[]), join(fields, '\t'))
+    end
+    return Dict(component => bytes2hex(sha256(join(text, '\n'))) for (component, text) in rows)
+end
+const _REGISTRY_HASHES = _registry_hashes()
 function _id(name::AbstractString)
     ids = get(table_source_map, name, Int[])
     if isempty(ids)
@@ -158,56 +168,6 @@ end
 
 const _periods = Dict("-" => nothing, "year" => Year(1), "week" => Week(1), "month" => Month(1), "day" => Day(1))
 _int_or_none(x) = x == "-" ? nothing : parse(Int, x)
-# Hash logical fields, never display output. Length prefixes distinguish missing
-# strings, empty strings and adjacent fields. Preserve binary64 values exactly.
-_field(io, ::Nothing) = print(io, "-:")
-_field(io, x::Float64) = _field(io, string(reinterpret(UInt64, x); base = 16))
-function _field(io, x)
-    value = string(x)
-    return print(io, sizeof(value), ':', value)
-end
-function _content_digest(raw, blocks)
-    io = IOBuffer()
-    for k in blocks
-        b = raw.blocks[k]
-        _field(io, b.description)
-        _field(io, b.scaling_factor)
-        _field(io, length(b.definitions))
-        for a in b.definitions, v in _fields(a)
-            _field(io, v)
-        end
-        _field(io, length(b.labels))
-        for labels in b.labels
-            _field(io, length(labels))
-            for x in labels
-                _field(io, x)
-            end
-        end
-        for x in b.values
-            write(io, ismissing(x) ? 0x00 : 0x01)
-            ismissing(x) || write(io, hton(reinterpret(UInt64, x)))
-        end
-    end
-    return bytes2hex(sha256(take!(io)))
-end
-function _recipe_digest(r)
-    io = IOBuffer()
-    for x in r.fields[1:15]
-        _field(io, x)
-    end
-    for b in r.blocks, x in b
-        _field(io, x)
-    end
-    for a in r.coverage
-        _field(io, a.kind)
-        for (label, interval) in a.bounds
-            _field(io, label)
-            _field(io, interval.lo)
-            _field(io, interval.hi)
-        end
-    end
-    return bytes2hex(sha256(take!(io)))
-end
 function _component(raw, r)
     id, key, name, kind, measure, event, axesstr, period, basis, age, year, rule, evidence, exposure, note, filehash = r.fields
     sel = first(r.blocks)[2] == :select
@@ -226,8 +186,7 @@ function _component(raw, r)
     length(names) == length(labels) == length(r.coverage) || error("wrong axes on $id")
     axs = ntuple(i -> TableAxis(names[i], labels[i], r.coverage[i]), length(labels))
     blocks = Tuple(first.(r.blocks))
-    content = length(raw.blocks) == length(blocks) ? filehash : _content_digest(raw, blocks)
-    src = SOASource(parse(Int, id), blocks, content, _recipe_digest(r), ARTIFACT_TREE)
+    src = SOASource(parse(Int, id), blocks, filehash, _REGISTRY_HASHES[parse(Int, id), Symbol(key)])
     info = TableInfo(
         measure = Symbol(measure), event = Symbol(event), axes = axs, period = _periods[period],
         basis = getproperty(ProbabilityBasis, Symbol(basis)), age_basis = age == "-" ? nothing : Symbol("age_", age),
