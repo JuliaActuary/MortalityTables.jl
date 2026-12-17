@@ -148,7 +148,7 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
         end
         # UniformDeaths and Balducci agree with q at s = 0, t = 1 of the year
         for dd in (UniformDeaths(), Balducci())
-            @test MortalityTables.decrement_partial_year(q, 2, 3, dd) == 0.3
+            @test decrement(q, 2, 3, dd) == 0.3
             @test decrement(q, 2.0, 3.0, dd) == 0.3
         end
         # under UniformDeaths, a rate of one leaves positive survival inside the year
@@ -159,8 +159,29 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
             @test survival(q, 4.0, 4.3, dd) == 0.0
             @test_throws DomainError survival(q, 4.3, 4.6, dd)
             @test_throws DomainError decrement(q, 4.3, 4.6, dd)
+            # however soon after the birthday the interval starts
+            @test_throws DomainError MortalityTables.survival_decrement(UltimateMortality([1.0]), 2.0^-55, 1.0, dd)
         end
+    end
 
+    @testset "survival and decrement come from one walk over the interval" begin
+        survival_decrement = MortalityTables.survival_decrement
+        # many tiny rates before a rate of one: the decrement is exactly one, never above it
+        @test survival_decrement([fill(2.0^-55, 8); 1.0], 1, 10) == (0.0, 1.0)
+        # ages of any number type, including unsigned
+        @test survival_decrement([0.5, 1.0], UInt(1), 2.5, ConstantForce()) == (0.0, 1.0)
+        # `survival` and `decrement` agree with the pair, and all agree with higher precision
+        rates = [0.3 * sin(k)^2 for k in 1:30]
+        for q in (rates, Float32.(rates)), dd in (UniformDeaths(), Balducci(), ConstantForce())
+            for (a, b) in ((1.2, 1.7), (1.25, 2.0), (3.0, 9.5), (2.6, 28.3))
+                p, d = survival_decrement(q, a, b, dd)
+                @test survival(q, a, b, dd) ≈ p rtol = 4eps()
+                @test decrement(q, a, b, dd) ≈ d rtol = 4eps()
+                exact = survival(big.(q), big(a), big(b), dd)
+                @test p ≈ exact rtol = 8eps()
+                @test d ≈ 1 - exact rtol = 8eps()
+            end
+        end
     end
 
     @testset "results take the rates' numeric type, empty intervals included" begin
@@ -360,7 +381,7 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
     end
 
     @testset "utility functions" begin
-        @test MortalityTables._decrement(1.0, 0.05) ≈ 1.0 * (1 - 0.05)
+        @test survival([0.05], 1, 2) ≈ 1.0 * (1 - 0.05)
     end
 
 end

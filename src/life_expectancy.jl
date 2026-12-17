@@ -43,11 +43,11 @@ function curtate_life_expectancy(table::AbstractVector, age::Integer; through_ag
     stop = _endpoint(table,age,through_age)
     p = one(_rate_type(table))
     e = zero(p)
-    for a in age:ceil(Int,stop)-1
+    for a in age:floor(Int,stop)-1
         q = _checked_rate(table,a)
         isone(q) && return e
         p *= 1-q
-        a+1<=stop && (e += p)
+        e += p
     end
     isnothing(through_age) && _incomplete(age,p,stop,:curtate_life_expectancy)
     e
@@ -143,7 +143,7 @@ See also [`curtate_life_expectancy`](@ref).
 ```jldoctest
 julia> qs = UltimateMortality([0.1, 0.3, 0.6, 1]);
 
-julia> complete_life_expectancy(qs, 0) # 0.95 + 0.9 * 0.85 + 0.9 * 0.7 * 0.7 + 0.9 * 0.7 * 0.4 * 0.5
+julia> round(complete_life_expectancy(qs, 0); digits=6) # 0.95 + 0.9 * 0.85 + 0.9 * 0.7 * 0.7 + 0.9 * 0.7 * 0.4 * 0.5
 2.282
 
 julia> round(complete_life_expectancy(qs, 0.5, ConstantForce()); digits=6)
@@ -152,18 +152,27 @@ julia> round(complete_life_expectancy(qs, 0.5, ConstantForce()); digits=6)
 """
 function complete_life_expectancy(table::AbstractVector, age::Real, dist::DeathDistribution=UniformDeaths(); through_age=nothing)
     stop = _endpoint(table,age,through_age)
-    T = _survival_type(table,age,float(age))
+    T = _survival_type(table,float(age),stop)
     e, p = zero(T), one(T)
     for x in floor(Int,age):ceil(Int,stop)-1
         q = _checked_rate(table,x)
         left,right = max(T(age),T(x)),min(T(stop),T(x+1))
-        e += p * T(quadgk(u -> survival(table,left,u,dist),left,right)[1])
+        s, d = survival_decrement(table,left,right,dist)
+        e += p * _years_lived(dist,right-left,s,d)
         isone(q) && right==x+1 && return e
-        p *= survival(table,left,right,dist)
+        p *= s
     end
     isnothing(through_age) && _incomplete(age,p,stop,:complete_life_expectancy)
     e
 end
+
+# Expected years lived over `h` years within a year of age, given survival `s` and decrement `d`
+# over them: the integral of the conditional survival curve.
+_years_lived(::UniformDeaths,h,s,d) = h*(1+s)/2
+_years_lived(::ConstantForce,h,s,d) = iszero(d) ? h : h*(d/_hazard(s,d))
+_years_lived(::Balducci,h,s,d) = iszero(d) ? h : iszero(s) ? zero(h*s) : h*s*(_hazard(s,d)/d)
+# -log(s), from whichever of the two probabilities is the more precise
+_hazard(s,d) = 2d <= 1 ? -log1p(-d) : -log(s)
 
 function complete_life_expectancy(
         m::ParametricMortality, age::Real, ::DeathDistribution = UniformDeaths();
