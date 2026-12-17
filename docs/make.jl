@@ -1,4 +1,4 @@
-using Documenter, MortalityTables
+using Documenter, DocumenterCodeBlocks, MortalityTables
 
 DocMeta.setdocmeta!(MortalityTables, :DocTestSetup, :(using MortalityTables))
 
@@ -28,6 +28,7 @@ makedocs(;
         ],
         "Design and internals" => "design.md",
     ],
+    plugins=[CodeBlocks()],
     repo=Remotes.GitHub("JuliaActuary", "MortalityTables.jl"),
     sitename="MortalityTables.jl",
     authors="Alec Loudenback"
