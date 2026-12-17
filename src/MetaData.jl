@@ -1,11 +1,9 @@
 """
     TableMetaData(; name, id, provider, reference, content_type, description,
-                    comments, source_path, info)
+                    comments, source_path)
 
-Keep the source description on a table. Every field is optional and defaults to
-`nothing`. The first eight fields hold text. `info` holds the interpretation of
-one component. Use `MortalityTables.tableinfo(t)` to include the defaults for
-a hand-built mortality table. For a set, select a component first.
+The text that describes a table's source. Every field is optional and defaults to
+`nothing`. Use `MortalityTables.tableinfo(t)` for what the numbers mean.
 
 A local file can have the same `id` as a bundled table. This field alone does
 not establish a source or apply the catalogue's interpretation.
@@ -19,10 +17,7 @@ Base.@kwdef struct TableMetaData
     description::Union{Nothing,String} = nothing
     comments::Union{Nothing,String} = nothing
     source_path::Union{Nothing,String} = nothing
-    info::Union{Nothing,TableInfo} = nothing
 end
-TableMetaData(args::Vararg{Any,8}) = TableMetaData(args...,nothing)
-_withinfo(md,info) = TableMetaData(; _fields(md)..., info)
 Base.:(==)(a::TableMetaData,b::TableMetaData) = isequal(_fields(a),_fields(b))
 Base.hash(md::TableMetaData,h::UInt) = hash(_fields(md),h)
 

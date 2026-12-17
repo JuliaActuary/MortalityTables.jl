@@ -138,11 +138,11 @@ function _stitch(raw, entries)
     return selectdim(v, 1, order) |> copy, (_labels(labels[order]), tail...)
 end
 
-function _select_ultimate(s, u, md)
-    x, d, a = md.info.axes
+function _select_ultimate(s, u, info, md)
+    x, d, a = info.axes
     ultimate = _store(u, (a,))
     if x.coverage.kind != LabelCoverage.Exact || !(x.labels isa UnitRange)
-        return MortalityTable(GroupedRows(s), ultimate; metadata = md)
+        return SelectUltimateTable(GroupedRows(s), ultimate, info, md)
     end
     rows = map(enumerate(x.labels)) do (i, age)
         n = min(length(d.labels), last(a.labels) - age + 1)
@@ -153,7 +153,7 @@ function _select_ultimate(s, u, md)
         _select_row(age, v, ultimate)
     end
     T = mapreduce(typeof, (a, b) -> Union{a, b}, rows)
-    return MortalityTable(OffsetArray(Vector{T}(rows), first(x.labels) - 1), ultimate; metadata = md)
+    return SelectUltimateTable(OffsetArray(Vector{T}(rows), first(x.labels) - 1), ultimate, info, md)
 end
 
 const _periods = Dict("-" => nothing, "year" => Year(1), "week" => Week(1), "month" => Month(1), "day" => Day(1))
@@ -234,14 +234,14 @@ function _component(raw, r)
         base_year = _int_or_none(year), time_basis = year == "-" ? TimeBasis.Unspecified : TimeBasis.Period,
         source = src, notes = isempty(note) ? () : (note,)
     )
-    md = _withinfo(raw.metadata, info)
+    md = raw.metadata
     if kind == "mortality"
-        return sel ? _select_ultimate(data, u, md) : MortalityTable(_store(data, axs); metadata = md)
+        return sel ? _select_ultimate(data, u, info, md) : UltimateTable(_store(data, axs), info, md)
     end
     values = sel ? Regions(_store(data, Base.front(axs)), _store(u, (last(axs),))) : _store(data, axs)
-    kind == "decrement" && return DecrementTable(values, md)
-    kind == "scale" && return ImprovementScale(values, md)
-    return DataTable(values, md)
+    kind == "decrement" && return DecrementTable(values, info, md)
+    kind == "scale" && return ImprovementScale(values, info, md)
+    return DataTable(values, info, md)
 end
 
 """
@@ -289,14 +289,13 @@ function MortalityTable(raw::RawTable)
     length(s.labels) == 2 && all(x -> x isa UnitRange, s.labels) && first(s.labels[2]) == 1 ||
         throw(ArgumentError("expected exact issue ages and one-based duration"))
     a = (TableAxis(:issue_age, s.labels[1]), TableAxis(:duration, s.labels[2]), TableAxis(:attained_age, b.labels[1]))
-    info = TableInfo(measure = :probability, event = :death, basis = ProbabilityBasis.Absolute, axes = a)
-    return _select_ultimate(_normalize(s, 1), collect(u), _withinfo(raw.metadata, info))
+    return _select_ultimate(_normalize(s, 1), collect(u), _death_rates(a...), raw.metadata)
 end
 function _external(raw)
     tables = map(enumerate(raw.blocks)) do (i, b)
         a = ntuple(k -> TableAxis(Symbol("axis", k), b.labels[k], AxisCoverage(LabelCoverage.Unknown, ())), length(b.labels))
         info = TableInfo(measure = :unresolved, event = :none, axes = a, period = nothing)
-        Symbol("block_", i) => DataTable(_store(b.values, a), _withinfo(raw.metadata, info))
+        Symbol("block_", i) => DataTable(_store(b.values, a), info, raw.metadata)
     end
     return length(tables) == 1 ? last(only(tables)) : TableSet(tables, raw.metadata)
 end

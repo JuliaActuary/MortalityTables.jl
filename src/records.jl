@@ -41,8 +41,8 @@ struct TableAxis
     name::Symbol
     labels::AxisLabels
     coverage::AxisCoverage
-    function TableAxis(name, labels, coverage = AxisCoverage(LabelCoverage.Exact, ()))
-        isempty(labels) && throw(ArgumentError("empty axis $name"))
+    function TableAxis(name, labels, coverage = AxisCoverage(LabelCoverage.Exact, ()); allowempty = false)
+        isempty(labels) && !allowempty && throw(ArgumentError("empty axis $name"))
         issorted(labels) && allunique(labels) || throw(ArgumentError("labels must increase"))
         bounds = Dict(coverage.bounds)
         length(bounds) == length(coverage.bounds) && all(in(labels), keys(bounds)) ||

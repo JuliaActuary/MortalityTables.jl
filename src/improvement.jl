@@ -7,7 +7,7 @@ function ImprovementScale(v::AbstractArray; ages = axes(v, 1), years = nothing, 
         axs = (axs..., TableAxis(:calendar_year, years, AxisCoverage(LabelCoverage.Exact, bounds)))
     end
     info = TableInfo(measure = :improvement, event = :none, axes = axs, basis = ProbabilityBasis.NotApplicable)
-    return ImprovementScale(_store(collect(v), axs), TableMetaData(; info))
+    return ImprovementScale(_store(collect(v), axs), info, TableMetaData())
 end
 
 function _projection_year(base, base_year, year, extrapolation)
@@ -53,7 +53,7 @@ end
 function _projection_info(base, scale, op, params; kwargs...)
     i = tableinfo(base)
     source = Derivation(op, (i.source, tableinfo(scale).source), params)
-    return _withinfo(base.metadata, TableInfo(; _fields(i)..., source, notes = (), kwargs...))
+    return TableInfo(; _fields(i)..., source, notes = (), kwargs...)
 end
 
 """
@@ -76,7 +76,7 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
     base isa SelectUltimateTable && stop != lastindex(base.ultimate) && throw(ArgumentError("truncate a single cohort instead"))
     axs = tableinfo(base).axes
     stop == lastindex(base.ultimate) || (axs = (TableAxis(:attained_age, firstindex(base.ultimate):stop),))
-    md = _projection_info(
+    info = _projection_info(
         base, scale, :improve, (; base_year = by, year, extrapolation, last_age); axes = axs,
         base_year = year, time_basis = TimeBasis.Period
     )
@@ -87,19 +87,19 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
         end, firstindex(row) - 1
     )
     u = projectrow(base.ultimate, stop)
-    base isa UltimateTable && return MortalityTable(u; metadata = md)
+    base isa UltimateTable && return UltimateTable(u, info, base.metadata)
     base.select isa GroupedRows && throw(ArgumentError("grouped ages require cohort with actual issue_age"))
     rows = map(firstindex(base.select):lastindex(base.select)) do x
         row = base.select[x]
         ismissing(row) && return missing
-        if length(md.info.axes) == 3
-            for a in (x + last(md.info.axes[2].labels)):lastindex(row)
+        if length(axs) == 3
+            for a in (x + last(axs[2].labels)):lastindex(row)
                 isequal(row[a], base.ultimate[a]) || throw(ArgumentError("inconsistent tail at ($x,$a)"))
             end
         end
         projectrow(row)
     end
-    return MortalityTable(OffsetArray(collect(rows), firstindex(base.select) - 1), u; metadata = md)
+    return SelectUltimateTable(OffsetArray(collect(rows), firstindex(base.select) - 1), u, info, base.metadata)
 end
 
 """
@@ -123,11 +123,11 @@ function cohort(
     x <= age <= stop || throw(ArgumentError("invalid cohort ages"))
     factor = _improvement_factor(scale, by, year + stop - age, extrapolation)
     q = [_improved(path[a], factor(a, year + a - age), a, year + a - age) for a in age:stop]
-    md = _projection_info(
+    info = _projection_info(
         base, scale, :cohort, (; base_year = by, age, year, issue_age, last_age = stop, extrapolation, allow_open_band);
         axes = (TableAxis(:attained_age, age:stop),), base_year = year, anchor_age = age, time_basis = TimeBasis.Cohort
     )
-    return MortalityTable(OffsetArray(q, age - 1); metadata = md)
+    return UltimateTable(OffsetArray(q, age - 1), info, base.metadata)
 end
 
 """
@@ -152,11 +152,9 @@ function lives_to_rates(t::DataTable)
         (v[x] - v[x + 1]) / v[x]
     end
     src = Derivation(:lives_to_rates, (info.source,), (; radix = first(v)))
-    md = _withinfo(
-        t.metadata, TableInfo(;
-            _fields(info)..., source = src, measure = :probability, event = :death,
-            axes = (TableAxis(:attained_age, ages),), basis = ProbabilityBasis.Absolute, period = Year(1), notes = ()
-        )
+    rates_info = TableInfo(;
+        _fields(info)..., source = src, measure = :probability, event = :death,
+        axes = (TableAxis(:attained_age, ages),), basis = ProbabilityBasis.Absolute, period = Year(1), notes = ()
     )
-    return MortalityTable(OffsetArray(q, first(ages) - 1); metadata = md)
+    return UltimateTable(OffsetArray(q, first(ages) - 1), rates_info, t.metadata)
 end

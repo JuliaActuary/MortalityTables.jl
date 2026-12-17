@@ -81,11 +81,13 @@ Annual death probabilities that depend on issue age and duration during selectio
 then on attained age alone. For exact issue ages, `t.select[x][a]` gives the rate
 at age `a` for a life issued at `x`. For grouped issue ages use [`rates`](@ref)
 with the actual issue age. The ultimate rates are indexed by attained age in
-`t.ultimate`. Construct a table with [`MortalityTable`](@ref).
+`t.ultimate`. Construct a table with [`MortalityTable`](@ref). The constructor that
+takes every field is internal and does not check that `info` describes the rates.
 """
-struct SelectUltimateTable{S,U} <: MortalityTable
+struct SelectUltimateTable{S,U<:AbstractVector} <: MortalityTable
     select::S
     ultimate::U
+    info::TableInfo
     metadata::TableMetaData
 end
 
@@ -94,17 +96,20 @@ end
 
 Annual death probabilities indexed by attained age alone. `t.ultimate[x]` applies
 from age `x` to age `x+1`. Use [`rates`](@ref) to check and copy a range of ages.
-Construct a table with [`MortalityTable`](@ref).
+Construct a table with [`MortalityTable`](@ref). The constructor that takes every
+field is internal and does not check that `info` describes the rates.
 """
-struct UltimateTable{U} <: MortalityTable
+struct UltimateTable{U<:AbstractVector} <: MortalityTable
     ultimate::U
+    info::TableInfo
     metadata::TableMetaData
 end
 
-Base.:(==)(tbl1::UltimateTable, tbl2::UltimateTable) = tbl1.metadata == tbl2.metadata && isequal(tbl1.ultimate, tbl2.ultimate)
+Base.:(==)(tbl1::UltimateTable, tbl2::UltimateTable) =
+    tbl1.metadata == tbl2.metadata && tbl1.info == tbl2.info && isequal(tbl1.ultimate, tbl2.ultimate)
 function Base.:(==)(tbl1::SelectUltimateTable, tbl2::SelectUltimateTable)
     return (
-        tbl1.metadata == tbl2.metadata &&
+        tbl1.metadata == tbl2.metadata && tbl1.info == tbl2.info &&
         isequal(tbl1.ultimate, tbl2.ultimate) &&
         isequal(tbl1.select, tbl2.select)
     )
@@ -126,19 +131,32 @@ function _hash_rates(rates::AbstractArray, h::UInt)
 end
 
 # Equal tables (`==`, and so `isequal`) hash alike, including across rate storage types.
-Base.hash(tbl::UltimateTable, h::UInt) = _hash_rates(tbl.ultimate, hash(tbl.metadata, hash(UltimateTable, h)))
+Base.hash(tbl::UltimateTable, h::UInt) = _hash_rates(tbl.ultimate, hash((tbl.info, tbl.metadata, UltimateTable), h))
 function Base.hash(tbl::SelectUltimateTable, h::UInt)
-    return _hash_rates(tbl.select, _hash_rates(tbl.ultimate, hash(tbl.metadata, hash(SelectUltimateTable, h))))
+    return _hash_rates(tbl.select, _hash_rates(tbl.ultimate, hash((tbl.info, tbl.metadata, SelectUltimateTable), h)))
 end
 
 
 
-function MortalityTable(select, ultimate; metadata = TableMetaData())
-    return SelectUltimateTable(select, ultimate, metadata)
+# Rates supplied by hand are annual death probabilities without a recorded source.
+_death_rates(axes...) = TableInfo(; measure = :probability, event = :death, basis = ProbabilityBasis.Absolute, axes)
+_ages(name, v) = TableAxis(name, axes(v, 1))
+# an ultimate table may have no rates
+_attained_ages(v) = TableAxis(:attained_age, axes(v, 1); allowempty = true)
+
+function MortalityTable(ultimate::AbstractVector; metadata = TableMetaData())
+    return UltimateTable(ultimate, _death_rates(_attained_ages(ultimate)), metadata)
 end
 
-function MortalityTable(ultimate; metadata = TableMetaData())
-    return UltimateTable(ultimate, metadata)
+# preassembled rows do not say where selection ends, so there is no duration axis
+function MortalityTable(rows::AbstractVector, ultimate::AbstractVector; metadata = TableMetaData())
+    return SelectUltimateTable(rows, ultimate, _death_rates(_ages(:issue_age, rows), _attained_ages(ultimate)), metadata)
+end
+
+function MortalityTable(select::AbstractMatrix, ultimate::AbstractVector; start_age = 0, metadata = TableMetaData())
+    rows = SelectMortality(collect(select), ultimate; start_age)
+    duration = TableAxis(:duration, 1:size(select, 2))
+    return SelectUltimateTable(rows, ultimate, _death_rates(_ages(:issue_age, rows), duration, _attained_ages(ultimate)), metadata)
 end
 
 

@@ -12,11 +12,8 @@ end
 for T in (:DecrementTable, :DataTable, :ImprovementScale)
     @eval struct $T{A} <: ActuarialTable
         values::A
+        info::TableInfo
         metadata::TableMetaData
-        function $T(values::A, metadata::TableMetaData) where {A}
-            isnothing(metadata.info) && throw(ArgumentError("table requires an interpretation"))
-            return new{A}(values, metadata)
-        end
     end
 end
 
@@ -73,7 +70,7 @@ struct TableSet <: ActuarialTable
     tables::Vector{Pair{Symbol, ActuarialTable}}
     metadata::TableMetaData
     function TableSet(tables, metadata)
-        allunique(first.(tables)) && isnothing(metadata.info) || throw(ArgumentError("invalid table set"))
+        allunique(first.(tables)) || throw(ArgumentError("invalid table set"))
         return new(tables, metadata)
     end
 end
@@ -96,18 +93,11 @@ axes, period, probability basis, source and notes. An integer SOA ID or table
 name loads the corresponding bundled table first.
 
 For a [`TableSet`](@ref), choose one component, for example
-`tableinfo(table(3142)[:employee])`. A hand-built mortality table without a
-record gets the interpretation implied by its type and `source = nothing`.
+`tableinfo(table(3142)[:employee])`. A hand-built mortality table has the
+interpretation implied by its type and `source = nothing`.
 """
 tableinfo(s::TableSet) = throw(ArgumentError("choose a component from $(keys(s))"))
-tableinfo(t::ActuarialTable) = t.metadata.info::TableInfo
-function tableinfo(t::MortalityTable)
-    !isnothing(t.metadata.info) && return t.metadata.info
-    age = TableAxis(:attained_age, axes(t.ultimate, 1))
-    # Legacy preassembled rows have no record of their splice point.
-    axs = t isa UltimateTable ? (age,) : (TableAxis(:issue_age, axes(t.select, 1)), age)
-    return TableInfo(measure = :probability, event = :death, axes = axs, basis = ProbabilityBasis.Absolute)
-end
+tableinfo(t::ActuarialTable) = t.info
 
 function DecrementTable(
         v::AbstractVector; event, axis = :duration, period = Year(1),
@@ -123,7 +113,7 @@ function DecrementTable(
     a = axis isa TableAxis ? axis : TableAxis(axis, axes(v, 1))
     length(a.labels) == length(v) || throw(DimensionMismatch("rate labels"))
     info = TableInfo(; measure = :probability, event, period, basis, age_basis, axes = (a,))
-    return DecrementTable(_store(collect(v), (a,)), TableMetaData(; info))
+    return DecrementTable(_store(collect(v), (a,)), info, TableMetaData())
 end
 
 const ValueTable = Union{DataTable, ImprovementScale, DecrementTable}
@@ -389,27 +379,12 @@ function rates(
     return OffsetArray(q, issue_age - 1)
 end
 
-# An explicit matrix retains its duration boundary, unlike preassembled rows.
-function MortalityTable(
-        select::AbstractMatrix, ultimate::AbstractVector;
-        start_age = 0, metadata = TableMetaData()
-    )
-    isnothing(metadata.info) || throw(ArgumentError("build a new interpretation for manual rates"))
-    x = TableAxis(:issue_age, start_age:(start_age + size(select, 1) - 1))
-    d = TableAxis(:duration, 1:size(select, 2))
-    a = TableAxis(:attained_age, axes(ultimate, 1))
-    info = TableInfo(measure = :probability, event = :death, basis = ProbabilityBasis.Absolute, axes = (x, d, a))
-    rows = SelectMortality(collect(select), ultimate; start_age)
-    return MortalityTable(rows, ultimate; metadata = _withinfo(metadata, info))
-end
-
 Base.isequal(a::Regions, b::Regions) = isequal(a.select, b.select) && isequal(a.ultimate, b.ultimate)
 _hash_rates(r::Regions, h::UInt) = _hash_rates(r.ultimate, _hash_rates(r.select, h))
 for T in (:DecrementTable, :DataTable, :ImprovementScale)
     @eval begin
-        Base.:(==)(a::$T, b::$T) = a.metadata == b.metadata &&
-            isequal(a.values, b.values)
-        Base.hash(t::$T, h::UInt) = _hash_rates(t.values, hash((t.metadata, $T), h))
+        Base.:(==)(a::$T, b::$T) = a.info == b.info && a.metadata == b.metadata && isequal(a.values, b.values)
+        Base.hash(t::$T, h::UInt) = _hash_rates(t.values, hash((t.info, t.metadata, $T), h))
     end
 end
 Base.:(==)(a::TableSet, b::TableSet) = a.metadata == b.metadata && isequal(a.tables, b.tables)

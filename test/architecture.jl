@@ -117,6 +117,29 @@ end
     @test MT.rates(MortalityTable(t.select, u); issue_age = 40)[42] == 0.4
 end
 
+@testset "Rates supplied by hand have their own interpretation" begin
+    # reusing a bundled table's metadata copies its description, not its source or ages
+    t = MT.table(1)
+    halved = MortalityTable(t.ultimate ./ 2; metadata = t.metadata)
+    @test halved.metadata == t.metadata
+    @test MT.tableinfo(halved).source === nothing
+    @test MT.tableinfo(t).source.id == 1
+    later = MortalityTable(UltimateMortality([0.25]; start_age = 60); metadata = t.metadata)
+    @test MT.axislabels(later) == (attained_age = 60:60,)
+    @test later[MT.locate(later, (attained_age = 60,))] == 0.25
+    @test_throws KeyError MT.locate(later, (attained_age = 1,))
+    # the same rates with another interpretation are another table
+    base = MT.table(3534)
+    unchanged = MT.improve(base, MT.table(3612); year = 2012)
+    @test unchanged.ultimate == base.ultimate && unchanged.metadata == base.metadata
+    @test unchanged != base
+    # a matrix does not say which axis is which, and a label needs a rate
+    @test_throws MethodError MortalityTable([0.1 0.2; 0.3 0.4])
+    @test_throws ArgumentError MT.DecrementTable(Float64[]; event = :lapse)
+    @test_throws ArgumentError MT.ImprovementScale(Float64[])
+    @test_throws ArgumentError MortalityTable(zeros(1, 0), [0.1]; start_age = 1)
+end
+
 @testset "Independent components and unsupported exits" begin
     for id in (1549, 1926:1936...)
         t = MT.table(id)
