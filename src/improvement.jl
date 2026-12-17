@@ -1,11 +1,16 @@
 function ImprovementScale(v::AbstractArray; ages = axes(v, 1), years = nothing, extrapolation = :error)
-    a = TableAxis(:attained_age, ages)
-    axs = isnothing(years) ? (a,) : (a, TableAxis(:calendar_year, years))
+    extrapolation in (:error, :repeat_last_year) || throw(ArgumentError("unknown extrapolation rule"))
+    axs = (TableAxis(:attained_age, ages),)
+    if !isnothing(years)
+        # repeating the last column means that its label covers every later year
+        bounds = extrapolation === :repeat_last_year ? (last(years) => LabelInterval(last(years), nothing),) : ()
+        axs = (axs..., TableAxis(:calendar_year, years, AxisCoverage(LabelCoverage.Exact, bounds)))
+    end
     info = TableInfo(measure = :improvement, event = :none, axes = axs, basis = ProbabilityBasis.NotApplicable)
-    return ImprovementScale(_store(collect(v), axs), TableMetaData(; info), extrapolation)
+    return ImprovementScale(_store(collect(v), axs), TableMetaData(; info))
 end
 
-function _projection_year(base, scale, base_year, year, extrapolation)
+function _projection_year(base, base_year, year, extrapolation)
     info = tableinfo(base)
     info.time_basis == TimeBasis.Cohort && throw(ArgumentError("a cohort is already a diagonal"))
     by = isnothing(base_year) ? info.base_year : base_year
@@ -16,26 +21,33 @@ function _projection_year(base, scale, base_year, year, extrapolation)
     return by
 end
 
-function _improved_rate(q, scale, x, by, y, extrapolation)
-    ismissing(q) && return missing
-    0 <= q <= 1 || throw(DomainError(q, "invalid base rate at $x"))
-    by == y && return q
-    a = tableinfo(scale).axes
-    label = _covered_label(scale, first(a), x)
-    for j in (by + 1):y
-        if length(a) == 1
-            m = scale[label]
-        else
-            stop = last(a[2].labels)
-            jj = j > stop && extrapolation == :source && scale.extrapolation == :repeat_last_year ? stop : j
-            first(a[2].labels) <= jj <= stop || _unsupported(scale, :calendar_year, j, a[2].labels)
-            m = scale[attained_age = label, calendar_year = jj]
-        end
-        !ismissing(m) && isfinite(m) && m <= 1 || throw(DomainError(m, "invalid improvement at ($x,$j)"))
-        q *= 1 - m
+# `factor(age, year)`: the share of a death rate left after the improvements of the years
+# `from + 1` through `year`, for any `year` up to `last_year`. A scale without a year axis is one
+# column that applies in every year.
+function _improvement_factor(scale, from, last_year, extrapolation)
+    axs = tableinfo(scale).axes
+    index(axis, x) = _position(axis, _covered_label(scale, axis, x, true))
+    columns = map((from + 1):last_year) do y
+        length(axs) == 1 && return 1
+        extrapolation === :error && y > last(axs[2].labels) && _unsupported(scale, :calendar_year, y, axs[2].labels)
+        index(axs[2], y)
     end
-    0 <= q <= 1 || throw(DomainError(q, "invalid projected rate at ($x,$y)"))
-    return q
+    values = reshape(collect(scale.values), length(axs[1].labels), :)
+    return function (age, year)
+        year == from && return one(float(nonmissingtype(eltype(values))))
+        row = index(axs[1], age)
+        return prod(1:(year - from)) do k
+            m = values[row, columns[k]]
+            !ismissing(m) && isfinite(m) && m <= 1 || throw(DomainError(m, "invalid improvement at ($age,$(from + k))"))
+            1 - m
+        end
+    end
+end
+function _improved(q, factor, age, year)
+    0 <= q <= 1 || throw(DomainError(q, "invalid base rate at $age"))
+    r = q * factor
+    0 <= r <= 1 || throw(DomainError(r, "invalid projected rate at ($age,$year)"))
+    return r
 end
 
 function _projection_info(base, scale, op, params; kwargs...)
@@ -58,7 +70,7 @@ select tables use the full range of exact issue ages or project one cohort.
 reject every year beyond the last column.
 """
 function improve(base::MortalityTable, scale::ImprovementScale; year, base_year = nothing, last_age = nothing, extrapolation = :source)
-    by = _projection_year(base, scale, base_year, year, extrapolation)
+    by = _projection_year(base, base_year, year, extrapolation)
     stop = something(last_age, lastindex(base.ultimate))
     firstindex(base.ultimate) <= stop <= lastindex(base.ultimate) || throw(BoundsError(base.ultimate, stop))
     base isa SelectUltimateTable && stop != lastindex(base.ultimate) && throw(ArgumentError("truncate a single cohort instead"))
@@ -68,10 +80,13 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
         base, scale, :improve, (; base_year = by, year, extrapolation, last_age); axes = axs,
         base_year = year, time_basis = TimeBasis.Period
     )
-    function projectrow(row)
-        return OffsetArray([_improved_rate(row[x], scale, x, by, year, extrapolation) for x in firstindex(row):min(stop, lastindex(row))], firstindex(row) - 1)
-    end
-    u = projectrow(base.ultimate)
+    factor = _improvement_factor(scale, by, year, extrapolation)
+    projectrow(row, stop = lastindex(row)) = OffsetArray(
+        map(firstindex(row):stop) do a
+            ismissing(row[a]) ? missing : _improved(row[a], factor(a, year), a, year)
+        end, firstindex(row) - 1
+    )
+    u = projectrow(base.ultimate, stop)
     base isa UltimateTable && return MortalityTable(u; metadata = md)
     base.select isa GroupedRows && throw(ArgumentError("grouped ages require cohort with actual issue_age"))
     rows = map(firstindex(base.select):lastindex(base.select)) do x
@@ -100,15 +115,14 @@ function cohort(
         base::MortalityTable, scale::ImprovementScale; age, year, issue_age = nothing,
         base_year = nothing, last_age = nothing, extrapolation = :source, allow_open_band = false
     )
-    by = _projection_year(base, scale, base_year, year, extrapolation)
+    by = _projection_year(base, base_year, year, extrapolation)
     base isa SelectUltimateTable && isnothing(issue_age) && throw(ArgumentError("supply issue_age"))
     x = something(issue_age, age)
-    stop = something(last_age, covered_through(base; issue_age = x) - 1)
+    path = rates(base; issue_age = x, years = isnothing(last_age) ? nothing : last_age - x + 1, allow_open_band)
+    stop = lastindex(path)
     x <= age <= stop || throw(ArgumentError("invalid cohort ages"))
-    q = map(age:stop) do a
-        c = locate(base, (issue_age = x, attained_age = a); allow_open_band)
-        _improved_rate(base[c], scale, a, by, year + a - age, extrapolation)
-    end
+    factor = _improvement_factor(scale, by, year + stop - age, extrapolation)
+    q = [_improved(path[a], factor(a, year + a - age), a, year + a - age) for a in age:stop]
     md = _projection_info(
         base, scale, :cohort, (; base_year = by, age, year, issue_age, last_age = stop, extrapolation, allow_open_band);
         axes = (TableAxis(:attained_age, age:stop),), base_year = year, anchor_age = age, time_basis = TimeBasis.Cohort

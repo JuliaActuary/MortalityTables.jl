@@ -60,6 +60,9 @@ function _registry()
                     all(==(:select), roles[1:(end - 1)])
             )
         ) || error("inconsistent block roles $id")
+        # projections read the open last-year band, so the rule recorded next to it must agree
+        repeats = r.fields[4] == "scale" && any(b -> isnothing(last(b).hi), last(r.coverage).bounds)
+        repeats == (r.fields[12] == "repeat_last_year") || error("extrapolation contradicts the year coverage of $id")
     end
     # Retain unambiguous pre-refresh RP-2000 spellings.
     index["RP-2000 - 1992 Base Mortality Table - Male Aggregate – Combined Healthy"] = [987]
@@ -237,7 +240,7 @@ function _component(raw, r)
     end
     values = sel ? Regions(_store(data, Base.front(axs)), _store(u, (last(axs),))) : _store(data, axs)
     kind == "decrement" && return DecrementTable(values, md)
-    kind == "scale" && return ImprovementScale(values, md, Symbol(rule))
+    kind == "scale" && return ImprovementScale(values, md)
     return DataTable(values, md)
 end
 

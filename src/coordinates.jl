@@ -9,7 +9,7 @@ struct Regions{S, U}
     select::S
     ultimate::U
 end
-for T in (:DecrementTable, :DataTable)
+for T in (:DecrementTable, :DataTable, :ImprovementScale)
     @eval struct $T{A} <: ActuarialTable
         values::A
         metadata::TableMetaData
@@ -57,16 +57,7 @@ each improvement step across columns.
 Use `extrapolation=:repeat_last_year` only if the last column applies to later
 years. Apply the scale to a base table with [`improve`](@ref) or [`cohort`](@ref).
 """
-struct ImprovementScale{A} <: ActuarialTable
-    values::A
-    metadata::TableMetaData
-    extrapolation::Symbol
-    function ImprovementScale(values::A, metadata::TableMetaData, rule = :error) where {A}
-        isnothing(metadata.info) && throw(ArgumentError("scale requires an interpretation"))
-        rule in (:error, :repeat_last_year) || throw(ArgumentError("unknown extrapolation rule"))
-        return new{A}(values, metadata, rule)
-    end
-end
+ImprovementScale
 
 """
     TableSet
@@ -417,12 +408,10 @@ _hash_rates(r::Regions, h::UInt) = _hash_rates(r.ultimate, _hash_rates(r.select,
 for T in (:DecrementTable, :DataTable, :ImprovementScale)
     @eval begin
         Base.:(==)(a::$T, b::$T) = a.metadata == b.metadata &&
-            isequal(a.values, b.values) && _tail_rule(a) == _tail_rule(b)
-        Base.hash(t::$T, h::UInt) = _hash_rates(t.values, hash((_tail_rule(t), t.metadata, $T), h))
+            isequal(a.values, b.values)
+        Base.hash(t::$T, h::UInt) = _hash_rates(t.values, hash((t.metadata, $T), h))
     end
 end
-_tail_rule(::ValueTable) = nothing
-_tail_rule(t::ImprovementScale) = t.extrapolation
 Base.:(==)(a::TableSet, b::TableSet) = a.metadata == b.metadata && isequal(a.tables, b.tables)
 Base.hash(t::TableSet, h::UInt) = _hash_rates(t.tables, hash(t.metadata, hash(TableSet, h)))
 

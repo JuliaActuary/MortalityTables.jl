@@ -184,6 +184,24 @@ end
     @test MT.improve(MT.table(2952), s; year = 2004).ultimate[20] ≈ 0.000260038111928096 * (1 - 0.594061522110723)
 end
 
+@testset "Projection of hand-built tables" begin
+    # a repeated last year is an open band on its label, for `locate` as for `improve`
+    s = MT.ImprovementScale([0.01 0.02]; ages = 60:60, years = 2020:2021, extrapolation = :repeat_last_year)
+    @test MT.locate(s, (attained_age = 60, calendar_year = 2022); allow_open_band = true) ==
+        (values = (attained_age = 60, calendar_year = 2021),)
+    base = MT.MortalityTable(MT.UltimateMortality([0.5]; start_age = 60))
+    @test MT.improve(base, s; base_year = 2019, year = 2023).ultimate[60] ≈ 0.5 * 0.99 * 0.98^3
+    @test_throws KeyError MT.improve(base, s; base_year = 2019, year = 2023, extrapolation = :error)
+    once = MT.ImprovementScale([0.01 0.02]; ages = 60:60, years = 2020:2021)
+    @test_throws KeyError MT.improve(base, once; base_year = 2019, year = 2022)
+    @test_throws ArgumentError MT.ImprovementScale([0.01]; extrapolation = :repeat)
+
+    # select rates past the last ultimate age are projected too
+    t = MT.MortalityTable([0.01 0.02 0.03], MT.UltimateMortality([0.2, 0.3]; start_age = 40); start_age = 40)
+    p = MT.improve(t, MT.ImprovementScale([0.0, 0.0, 0.5]; ages = 40:42); base_year = 2020, year = 2021)
+    @test p.select[40] == MT.UltimateMortality([0.01, 0.02, 0.015]; start_age = 40)
+end
+
 @testset "Event and layout exceptions" begin
     @test MT.table(950) isa MT.DecrementTable
     @test MT.tableinfo(950).event == :remarriage
