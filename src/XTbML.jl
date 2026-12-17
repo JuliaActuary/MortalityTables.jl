@@ -1,21 +1,5 @@
-
-
-function open_and_read(path)
-    bytes = read(path)
-    if bytes[1:3] == [0xef, 0xbb, 0xbf]
-        # Why skip the first three bytes of the response?
-
-        # From https://docs.python.org/3/library/codecs.html
-        # To increase the reliability with which a UTF-8 encoding can be detected,
-        # Microsoft invented a variant of UTF-8 (that Python 2.5 calls "utf-8-sig")
-        # for its Notepad program: Before any of the Unicode characters is written
-        # to the file, a UTF-8 encoded BOM (which looks like this as a byte sequence:
-        # 0xef, 0xbb, 0xbf) is written.
-        return String(bytes[4:end])
-    else
-        return String(bytes)
-    end
-end
+open_and_read(path) = _xml_string(read(path))
+_xml_string(bytes) = length(bytes) >= 3 && bytes[1:3] == [0xef, 0xbb, 0xbf] ? String(bytes[4:end]) : String(bytes)
 
 ### XTbML node helpers
 
@@ -29,7 +13,8 @@ _child(node, name) = only(_by_tag(node, name))
 # (merged upstream in JuliaData/XML.jl #133 and #136, not yet released).
 _content(e) = replace(
     join(XML.value(c) for c in XML.children(e) if XML.nodetype(c) in (XML.Text, XML.CData)),
-    "\r\n" => "\n", "\r" => "\n")
+    "\r\n" => "\n", "\r" => "\n"
+)
 
 # Metadata field: `nothing` when absent, "" when present but empty.
 _text(parent, name) = (es = _by_tag(parent, name); isempty(es) ? nothing : _content(first(es)))
@@ -55,82 +40,95 @@ function _content_classification(root, path)
     )
 end
 
-"""
-    parseXTbMLTable(str, path)
+struct RawAxis
+    id::String
+    name::String
+    scale_type::Union{Nothing, String}
+    scale_code::Union{Nothing, Int}
+    declared_min::Union{Nothing, String}
+    declared_max::Union{Nothing, String}
+    increment::Union{Nothing, String}
+end
+struct RawBlock{A, L}
+    values::A
+    labels::L
+    definitions::Vector{RawAxis}
+    description::Union{Nothing, String}
+    scaling_factor::Union{Nothing, Float64}
+end
+struct RawTable
+    metadata::TableMetaData
+    content_code::Union{Nothing, Int}
+    blocks::Vector{RawBlock}
+end
 
-Parse the XTbML document in `str` (read from `path`, which is recorded in the metadata) into the
-labeled rates `(select, ultimate, metadata)` that `_table_from_labels` assembles. `ultimate` is a
-vector of `(age, rate)`; `select` is `nothing` for an ultimate-only table, or a vector of
-`(issue_age, rates)` where `rates` is a vector of `(duration, rate)`, `missing` for an empty cell.
-"""
-function parseXTbMLTable(str::AbstractString, path)
+_optional(T, x) = isnothing(x) ? nothing : parse(T, x)
+_attr(n, k) = !isnothing(XML.attributes(n)) && haskey(XML.attributes(n), k) ? n[k] : nothing
+function _definition(a)
+    st = _by_tag(a, "ScaleType")
+    return RawAxis(
+        something(_attr(a, "id"), ""), something(_text(a, "AxisName"), ""),
+        _text(a, "ScaleType"), isempty(st) ? nothing : _optional(Int, _attr(first(st), "tc")),
+        _text(a, "MinScaleValue"), _text(a, "MaxScaleValue"), _text(a, "Increment")
+    )
+end
+
+function _compact(pairs::Vector{Pair{NTuple{N, Int}, Union{Float64, Missing}}}, context) where {N}
+    isempty(pairs) && throw(ArgumentError("$context has no cells"))
+    labels = ntuple(i -> sort!(unique!([p.first[i] for p in pairs])), N)
+    count = foldl(Base.checked_mul, length.(labels); init = 1)
+    count == length(pairs) || throw(ArgumentError("$context has duplicate or absent cells"))
+    dims = length.(labels)
+    vals = Array{Union{Float64, Missing}}(undef, dims)
+    seen = falses(dims)
+    for (c, v) in pairs
+        I = ntuple(j -> searchsortedfirst(labels[j], c[j]), N)
+        seen[I...] && throw(ArgumentError("$context repeats $c"))
+        seen[I...] = true
+        vals[I...] = v
+    end
+    return vals, map(_labels, labels)
+end
+function _rawblock(t, context)
+    meta = _child(t, "MetaData")
+    rows = _by_tag(_child(t, "Values"), "Axis")
+    if length(rows) == 1 && isempty(_by_tag(first(rows), "Axis"))
+        outer = first(rows)
+        ps = Pair{NTuple{1, Int}, Union{Float64, Missing}}[]
+        for y in _by_tag(outer, "Y")
+            push!(ps, (parse(Int, y["t"]),) => _rate(y))
+        end
+    else
+        ps = Pair{NTuple{2, Int}, Union{Float64, Missing}}[]
+        for row in rows
+            x = parse(Int, row["t"])
+            for y in _by_tag(_child(row, "Axis"), "Y")
+                push!(ps, (x, parse(Int, y["t"])) => _rate(y))
+            end
+        end
+    end
+    values, labels = _compact(ps, context)
+    return RawBlock(
+        values, labels, _definition.(_by_tag(meta, "AxisDef")), _text(meta, "TableDescription"),
+        _optional(Float64, _text(meta, "ScalingFactor"))
+    )
+end
+
+function _parse_raw(str, path)
     root = _child(XML.parse(str, XML.Node), "XTbML")
-    metadata = _content_classification(root, path)
-    # the select rates are by issue age, then duration
-    sel_table, ult_table = _select_and_ultimate(_by_tag(root, "Table"), "<Table> elements", _xtbml_source(metadata))
-    ys(tbl) = _by_tag(_child(_child(tbl, "Values"), "Axis"), "Y")
-    ult = [(age = parse(Int, y["t"]), rate = _rate(y)) for y in ys(ult_table)]
-    sel = isnothing(sel_table) ? nothing : map(_by_tag(_child(sel_table, "Values"), "Axis")) do ai
-        # the durations are read before the issue age, so a select table without a duration axis
-        # fails on that missing <Axis>, the error test/data/unsupported_tables.txt records
-        rates = [(duration = parse(Int, y["t"]), rate = _rate(y)) for y in _by_tag(_child(ai, "Axis"), "Y")]
-        (issue_age = parse(Int, ai["t"]), rates = rates)
+    cc = _child(root, "ContentClassification")
+    types = _by_tag(cc, "ContentType")
+    code = isempty(types) ? nothing : _optional(Int, _attr(first(types), "tc"))
+    blocks = RawBlock[_rawblock(t, "$path block $i") for (i, t) in enumerate(_by_tag(root, "Table"))]
+    isempty(blocks) && throw(ArgumentError("no tables in $path"))
+    return RawTable(_content_classification(root, path), code, blocks)
+end
+function rawtable(path::AbstractString)
+    xml = open_and_read(path)
+    try
+        return _parse_raw(xml, path)
+    catch e
+        e isa InterruptException && rethrow()
+        throw(ArgumentError("invalid XTbML in $path: $(sprint(showerror, e))"))
     end
-    return (select = sel, ultimate = ult, metadata = metadata)
-end
-
-# How errors name an XTbML table: by its name, or else by the file it was read from.
-_xtbml_source(metadata) = "XTbML table $(something(metadata.name, metadata.source_path, "(unnamed)"))"
-
-function _read_xtbml(path)
-    tbl = parseXTbMLTable(open_and_read(path), path)
-    return _table_from_labels(tbl, _xtbml_source(tbl.metadata))
-end
-
-# Tables parsed from disk are cached by path so that repeated lookups of the
-# same table return the same object without re-parsing the file.
-const _TABLE_CACHE = Dict{String,MortalityTable}()
-const _CACHE_LOCK = ReentrantLock()
-
-"""
-    readXTbML(path)
-
-Loads the [XTbML](https://mort.soa.org/About.aspx) (the SOA XML data format for mortality tables) stored at the given path and returns a `MortalityTable`.
-
-The result is cached by `path`, so calling this twice with the same path returns the identical object.
-"""
-function readXTbML(path)
-    lock(_CACHE_LOCK) do
-        get!(() -> _read_xtbml(path), _TABLE_CACHE, path)
-    end
-end
-
-
-# Load Available Tables ###
-
-# The XTbML files anywhere under `dir`, skipping hidden files (such as macOS `._` files).
-_xtbml_paths(dir) =
-    [joinpath(root, file) for (root, _, files) in walkdir(dir) for file in files if endswith(file, ".xml") && !startswith(file, ".")]
-
-"""
-    read_tables(dir=nothing)
-
-Loads the [XTbML](https://mort.soa.org/About.aspx) files (the SOA XML data format for mortality tables) stored in the given directory and returns a `Dict` of the tables by name. If no directory is given, it loads the tables bundled with the package.
-"""
-function read_tables(dir=nothing)
-    table_dir = isnothing(dir) ? artifact"mort.soa.org" : dir
-    @info "Loading built-in Mortality Tables..."
-    tables = MortalityTable[readXTbML(path) for path in _xtbml_paths(table_dir)]
-    return Dict(tbl.metadata.name => tbl for tbl in tables)
-end
-
-
-# this is used to generate the table mapping in table_source_map.jl
-function _write_available_tables()
-    @info "Loading built-in Mortality Tables..."
-    tables = map(_xtbml_paths(artifact"mort.soa.org")) do path
-        md = _content_classification(_child(XML.parse(open_and_read(path), XML.Node), "XTbML"), path)
-        (source = "mort.soa.org", name = md.name, id = parse(Int, md.id))
-    end
-    return sort!(tables, by = last)
 end

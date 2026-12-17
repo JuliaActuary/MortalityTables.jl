@@ -148,19 +148,40 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
         end
         # UniformDeaths and Balducci agree with q at s = 0, t = 1 of the year
         for dd in (UniformDeaths(), Balducci())
-            @test MortalityTables.decrement_partial_year(q, 2, 3, dd) == 0.3
+            @test decrement(q, 2, 3, dd) == 0.3
             @test decrement(q, 2.0, 3.0, dd) == 0.3
         end
         # under UniformDeaths, a rate of one leaves positive survival inside the year
         @test survival(q, 4.0, 4.5, UniformDeaths()) == 0.5
         # beyond a rate of one under ConstantForce or Balducci there is no survival to condition on:
-        # the formulas are evaluated as written and stay finite
+        # a positive interval from inside this year must fail
         for dd in (Balducci(), ConstantForce())
             @test survival(q, 4.0, 4.3, dd) == 0.0
-            @test isfinite(survival(q, 4.3, 4.6, dd))
-            @test isfinite(decrement(q, 4.3, 4.6, dd))
+            @test_throws DomainError survival(q, 4.3, 4.6, dd)
+            @test_throws DomainError decrement(q, 4.3, 4.6, dd)
+            # however soon after the birthday the interval starts
+            @test_throws DomainError MortalityTables.survival_decrement(UltimateMortality([1.0]), 2.0^-55, 1.0, dd)
         end
-        @test survival(q, 4.3, 4.6, Balducci()) ≈ 0.5   # (1 - (1 - s)q) / (1 - (1 - t)q) at q = 1
+    end
+
+    @testset "survival and decrement come from one walk over the interval" begin
+        survival_decrement = MortalityTables.survival_decrement
+        # many tiny rates before a rate of one: the decrement is exactly one, never above it
+        @test survival_decrement([fill(2.0^-55, 8); 1.0], 1, 10) == (0.0, 1.0)
+        # ages of any number type, including unsigned
+        @test survival_decrement([0.5, 1.0], UInt(1), 2.5, ConstantForce()) == (0.0, 1.0)
+        # `survival` and `decrement` agree with the pair, and all agree with higher precision
+        rates = [0.3 * sin(k)^2 for k in 1:30]
+        for q in (rates, Float32.(rates)), dd in (UniformDeaths(), Balducci(), ConstantForce())
+            for (a, b) in ((1.2, 1.7), (1.25, 2.0), (3.0, 9.5), (2.6, 28.3))
+                p, d = survival_decrement(q, a, b, dd)
+                @test survival(q, a, b, dd) ≈ p rtol = 4eps()
+                @test decrement(q, a, b, dd) ≈ d rtol = 4eps()
+                exact = survival(big.(q), big(a), big(b), dd)
+                @test p ≈ exact rtol = 8eps()
+                @test d ≈ 1 - exact rtol = 8eps()
+            end
+        end
     end
 
     @testset "results take the rates' numeric type, empty intervals included" begin
@@ -190,7 +211,7 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
                 @test decrement(q, 0.5, 1.5, dd) isa S
             end
             @test complete_life_expectancy(q, 2, UniformDeaths()) isa S
-            @test complete_life_expectancy(q, 2, UniformDeaths()) == 0
+            @test complete_life_expectancy(q, 2, UniformDeaths()) ≈ 0.5
             @test complete_life_expectancy(q, 0, UniformDeaths()) isa S
         end
         # Float32 rates and Float32 ages stay Float32
@@ -202,13 +223,11 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
         @test survival(row, 1, 1) == 1
         @test survival(row, 1, 2) ≈ 0.8
         @test decrement(row, 1, 1) === 0.0
-        # a missing rate at the last age is never used: the expectancy there is zero, and one
-        # year earlier it is the survival to the last age
         gap = UltimateMortality([0.1, missing])
-        @test curtate_life_expectancy(gap, 1) === 0.0
-        @test curtate_life_expectancy(gap, 0) ≈ 0.9
-        # a missing rate that is used propagates
-        @test ismissing(curtate_life_expectancy(UltimateMortality([missing, 0.2, 0.3]), 0))
+        @test_throws DomainError curtate_life_expectancy(gap, 1)
+        @test_throws DomainError curtate_life_expectancy(gap, 0)
+        @test curtate_life_expectancy(gap, 0; through_age=1) ≈ 0.9
+        @test_throws DomainError curtate_life_expectancy(UltimateMortality([missing, 0.2, 0.3]), 0)
         # an element type that doesn't name the rates' numbers gives Float64 identities, as
         # before v3, and nonempty results take the type of the rates' arithmetic
         for v in (Any[0.1, 0.2], Real[0.1, 0.2])
@@ -219,8 +238,8 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
             @test survival(qa, 1, 1) === 1.0
             @test decrement(qa, 1, 1) === 0.0
             @test survival(qa, 0.5, 1.5, UniformDeaths()) ≈ (1 - 0.05 / 0.95) * 0.9 rtol = 1e-15
-            @test curtate_life_expectancy(qa, 0) ≈ 0.9
-            @test curtate_life_expectancy(qa, 1) === 0.0
+            @test curtate_life_expectancy(qa, 0; through_age=1) ≈ 0.9
+            @test curtate_life_expectancy(qa, 1; through_age=1) === 0.0
         end
         @test survival(UltimateMortality(Any[big"0.1", big"0.2"]), 0, 2) isa BigFloat
         # a column with no rates propagates `missing`; an empty interval is the identity
@@ -362,7 +381,7 @@ MortalityTables.survival(::SurvivalOnly, from, to) = exp(-0.1 * (to - from))
     end
 
     @testset "utility functions" begin
-        @test MortalityTables._decrement(1.0, 0.05) ≈ 1.0 * (1 - 0.05)
+        @test survival([0.05], 1, 2) ≈ 1.0 * (1 - 0.05)
     end
 
 end

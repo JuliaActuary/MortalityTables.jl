@@ -176,7 +176,7 @@
             # parsed twice from the same file, without the cache
             for id in (17, 1076)
                 path = joinpath(soa_tbl_dir, "t$id.xml")
-                check_contract(MortalityTables._read_xtbml(path), MortalityTables._read_xtbml(path))
+                check_contract(MortalityTables.table(id), MortalityTables.table(id))
             end
             # built from separate, equal vectors (one a range, one a Vector, with missing rates)
             # and separately built metadata

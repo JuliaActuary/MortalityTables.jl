@@ -9,10 +9,9 @@ using MortalityTables: SelectUltimateTable, TableMetaData, table, dukes_macdonal
     point_in_scale = 0.03
     issue_age = 1
     attained_age = 2
-    testSelectUltimate = SelectUltimateTable(
+    testSelectUltimate = MortalityTable(
       [[0.005, point_in_scale], [nothing, select]], # nothing is like offset array
-      [0.02, 0.04, 0.05],
-      TableMetaData()
+      [0.02, 0.04, 0.05]
     )
     @test 3.67 == round(dukes_macdonald1(testSelectUltimate, issue_age, attained_age, base_lapses, total_lapses, effectiveness) / point_in_scale; digits=2)
     @test 2.33 == round(dukes_macdonald2(testSelectUltimate, issue_age, attained_age, base_lapses, total_lapses, effectiveness) / point_in_scale; digits=2)

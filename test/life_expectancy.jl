@@ -169,16 +169,18 @@ MortalityTables.cumhazard(m::InversePower, age) = m.p * log1p(age)
         # calculate sum of tpx in Excel
         @test curtate_life_expectancy(q, 55) ≈ 22.16469212 atol = 1.0e-6
         @test curtate_life_expectancy(q, 100) === 0.0
-        @test complete_life_expectancy(q, 100) === 0.0
+        @test complete_life_expectancy(q, 100) ≈ 0.5
         # an age outside the table is a BoundsError, also where the sum or the integral
         # would otherwise be empty or run through a year the table has
         for age in (101, 102, -1)
             @test_throws BoundsError curtate_life_expectancy(q, age)
             @test_throws BoundsError complete_life_expectancy(q, age)
         end
-        for age in (100.5, 100 + 1.0e-9, -0.5), dd in (UniformDeaths(), ConstantForce(), Balducci())
+        for age in (101.5, 101 + 1.0e-9, -0.5), dd in (UniformDeaths(), ConstantForce(), Balducci())
             @test_throws BoundsError complete_life_expectancy(q, age, dd)
         end
+        # only the years completed by `through_age` need a rate
+        @test curtate_life_expectancy([0.25, missing], 1; through_age = 2.5) == 0.75
         # values at several ages match the quadratic formulation this replaced
         for age in (0, 35, 55, 99)
             @test curtate_life_expectancy(q, age) ≈ sum(survival(q, age, age + dur) for dur in 1:(omega(q) - age))
@@ -195,7 +197,7 @@ MortalityTables.cumhazard(m::InversePower, age) = m.p * log1p(age)
         # plus half of the probability of dying before the last age
         for age in (0, 35, 55, 99, 100)
             @test complete_life_expectancy(q, age, UniformDeaths()) ≈
-                curtate_life_expectancy(q, age) + (1 - survival(q, age, omega(q))) / 2 rtol = 1.0e-14
+                curtate_life_expectancy(q, age) + 0.5 rtol = 1.0e-14
         end
     end
 
@@ -203,19 +205,30 @@ MortalityTables.cumhazard(m::InversePower, age) = m.p * log1p(age)
         qs = UltimateMortality([0.1, 0.3, 1.0])
         # by hand under uniform deaths: from 0.5 to 1 survival is (1 - u·0.1)/0.95, with integral
         # 0.4625/0.95, then 0.9/0.95 survive to 1 and live 1 - 0.3/2 of the next year
-        @test complete_life_expectancy(qs, 0.5) ≈ (0.4625 + 0.9 * 0.85) / 0.95 rtol = 1.0e-14
+        @test complete_life_expectancy(qs, 0.5) ≈ (0.4625 + 0.9 * (0.85 + 0.7*0.5)) / 0.95 rtol = 1.0e-14
         @test complete_life_expectancy(qs, 0.5, UniformDeaths()) === complete_life_expectancy(qs, 0.5)
         for dd in (UniformDeaths(), ConstantForce(), Balducci()), age in (0.25, 0.5, 1.75)
             # the integral of survival conditional on surviving to `age`, as `survival` gives it
-            ref = quadgk(u -> survival(qs, age, u, dd), age, ceil(age), 2)[1]
+            ref = quadgk(u -> survival(qs, age, u, dd), age, ceil(age), 2, 3)[1]
             @test complete_life_expectancy(qs, age, dd) ≈ ref rtol = 1.0e-12
             # survival from a fractional age multiplies with the expectancy at the next whole age
             s = survival(qs, age, ceil(age), dd)
             @test complete_life_expectancy(qs, age, dd) ≈
                 quadgk(u -> survival(qs, age, u, dd), age, ceil(age))[1] + s * complete_life_expectancy(qs, ceil(Int, age), dd) rtol = 1.0e-14
         end
+        # the closed form within a year agrees with numerical integration, also in the last year
+        for dd in (UniformDeaths(), ConstantForce(), Balducci()), r in (0.0, 1.0e-9, 0.3, 0.7, 1.0), (a, b) in ((0, 1), (0.25, 1), (0.25, 0.75))
+            a > 0 && isone(r) && !(dd isa UniformDeaths) && continue   # nobody is alive at `a`
+            area = quadgk(u -> survival(UltimateMortality([r]), a, u, dd), a, b)[1]
+            @test complete_life_expectancy(UltimateMortality([r]), a, dd; through_age = b) ≈ area rtol = 1.0e-12 atol = 1.0e-9
+        end
+        # an interval too short for the number type of the rates keeps its length
+        @test complete_life_expectancy(Float32[0], 1.0f0; through_age = 1.0 + 2.0^-26) == 2.0^-26
+        for dd in (UniformDeaths(), ConstantForce(), Balducci())
+            @test complete_life_expectancy(UltimateMortality([0.5]), 0.0, dd; through_age = 2.0^-600) == 2.0^-600
+        end
         # in the last year before the last age, only the part to the last age counts
-        @test complete_life_expectancy(qs, 1.5) ≈ quadgk(u -> survival(qs, 1.5, u, UniformDeaths()), 1.5, 2)[1] rtol = 1.0e-14
+        @test complete_life_expectancy(qs, 1.5) ≈ quadgk(u -> survival(qs, 1.5, u, UniformDeaths()), 1.5, 2, 3)[1] rtol = 1.0e-14
         # Float32 rates and ages stay Float32
         q32 = UltimateMortality(Float32[0.1, 0.3, 1.0])
         @test (@inferred complete_life_expectancy(q32, 0.5f0)) isa Float32

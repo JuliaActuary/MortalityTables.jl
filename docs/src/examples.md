@@ -1,137 +1,116 @@
-# Usage Examples
+# Comparing and adjusting rates
 
-```@contents
-Pages = ["examples.md"]
-Depth = 5
+At issue age 80, the first-year death probability in one 2017 CSO table is less than half the corresponding 2001 rate. Would you expect many more lives to survive ten years under the newer table?
+
+## Compare the same policy on two bases
+
+We'll compare super preferred male nonsmokers, using age nearest birthday in both tables. The 2017 table is a loaded table. This is a comparison of two published assumptions, so the difference includes more than changes in population mortality.
+
+```@example compare
+import MortalityTables as MT
+cso01 = MT.table(1076)
+cso17 = MT.table(3299)
+q01 = MT.rates(cso01; issue_age=80)
+q17 = MT.rates(cso17; issue_age=80)
+@assert MT.tableinfo(cso01).age_basis == MT.tableinfo(cso17).age_basis == :age_nearest # hide
+@assert q01[80] == 0.01070 && q17[80] == 0.00452 # hide
+(earlier=q01[80], later=q17[80], ratio=q17[80] / q01[80])
 ```
 
-## Quickstart
+For survival from 80 to 90, the last rate we need is the one at 89. The two series cross between ages 86 and 87.
 
-Load and see information about a particular table:
-
-```julia
-julia> vbt2001 = MortalityTables.table("2001 VBT Residual Standard Select and Ultimate - Male Nonsmoker, ANB")
-MortalityTable (Insured Lives Mortality):
-   Name:
-       2001 VBT Residual Standard Select and Ultimate - Male Nonsmoker, ANB
-   Fields:
-       (:select, :ultimate, :metadata)
-   Provider:
-       Society of Actuaries
-   mort.SOA.org ID:
-       1118
-   mort.SOA.org link:
-       https://mort.soa.org/ViewTable.aspx?&TableIdentity=1118
-   Description:
-       2001 Valuation Basic Table (VBT) Residual Standard Select and Ultimate Table -  Male Nonsmoker.
-       Basis: Age Nearest Birthday. 
-       Minimum Select Age: 0. 
-       Maximum Select Age: 99. 
-       Minimum Ultimate Age: 25. 
-       Maximum Ultimate Age: 120
+```@setup compare
+include(pkgdir(MT, "docs", "figures.jl"))
 ```
 
-The package revolves around easy-to-access vectors which are indexed by attained age:
-
-```julia
-julia> vbt2001.select[35]          # vector of rates for issue age 35
- 0.00036
- 0.00048
- ⋮
- 0.94729
- 1.0
- 
-julia> vbt2001.select[35][35]      # issue age 35, attained age 35
- 0.00036
- 
-julia> vbt2001.select[35][50:end] # issue age 35, attained age 50 through end of table
-0.00316
-0.00345
- ⋮
-0.94729
-1.0
-
-julia> vbt2001.ultimate[95]        # ultimate vectors only need to be called with the attained age
- 0.24298
+```@example compare
+@assert all(q17[a] < q01[a] for a in 80:86) && all(q17[a] > q01[a] for a in 87:89) # hide
+comparison_figure(80:89, q01, q17) # hide
 ```
 
-Calculate survival or decrement over a range of ages:
+By age 87 the newer table has about 31 more survivors per 1,000 lives issued. Its higher death probabilities in the final three years erase that advantage.
 
-```julia
-julia> survival(vbt2001.ultimate,30,40) # the survival between ages 30 and 40
-0.9894404665434904
-
-julia> decrement(vbt2001.ultimate,30,40) # the decrement between ages 30 and 40
-0.010559533456509524
-```
-
-Non-whole periods of time are supported when you specify the assumption (`ConstantForce()`, `UniformDeaths()`, or `Balducci()`) for fractional periods:
-
-```julia
-julia> survival(vbt2001.ultimate,30,40.5,UniformDeaths()) # the survival between ages 30 and 40.5
-0.9887676470262408
-```
-
-## Quickly access and compare tables
-
-This example shows how to develop a visual comparison of rates from scratch, but you may be interested in [this pre-built tool](#mortality-table-comparison-tool) for this purpose.
-
-```julia
-using MortalityTables, Plots
-
-
-cso_2001 = MortalityTables.table("2001 CSO Super Preferred Select and Ultimate - Male Nonsmoker, ANB")
-cso_2017 = MortalityTables.table("2017 Loaded CSO Preferred Structure Nonsmoker Super Preferred Male ANB")
-
-issue_age = 80
-mort = [
-	cso_2001.select[issue_age][issue_age:end],
-	cso_2017.select[issue_age][issue_age:end],
-	     ]
-plot(
-	   mort,
-	   label = ["2001 CSO" "2017 CSO"],
-	   title = "Comparison of 2017 and 2001 CSO \n for SuperPref NS 80-year-old male",
-	   xlabel="duration")
-```
-
-![Comparison of 2001 and 2017 CSO \n for 80-year-old male](https://user-images.githubusercontent.com/711879/96251676-6cbfd180-0f76-11eb-9082-b01630eaca4f.png)
-
-Easily extend the analysis to move up the [ladder of abstraction](http://worrydream.com/LadderOfAbstraction/):
-
-```julia
-
-issue_ages = 18:80
-durations = 1:40
-
-# compute the relative rates with the element-wise division ("broadcasting" in Julia)
-function rel_diff(a, b, issue_age,duration)
-        att_age = issue_age + duration - 1
-        return a[issue_age][att_age] / b[issue_age][att_age]
+```@example compare
+function survivors(q, age)
+    1_000 * MT.survival(q, 80, age)
 end
 
-
-diff = [rel_diff(cso_2017.select,cso_2001.select,ia,dur) for ia in issue_ages, dur in durations]
-contour(durations,
-        issue_ages,
-        diff,
-        xlabel="duration", ylabel="issue ages",
-        title="Relative difference between 2017 and 2001 CSO \n M PFN",
-        fill=true
-        )
+@assert survivors(q17, 90) ≈ 670.3156459731544 # hide
+@assert survivors(q01, 90) ≈ 671.8157208143251 # hide
+[(age=x, earlier=survivors(q01, x), later=survivors(q17, x)) for x in (87, 90)]
 ```
 
-![heatmap comparison of 2017 CSO and 2001 CSO Mortality Table](https://user-images.githubusercontent.com/711879/83955100-11861180-a815-11ea-9a22-c85bacceb4bc.png)
+To repeat the comparison across issue ages, align by duration. The tenth policy year begins at age 89 for a life issued at 80 and at 79 for one issued at 70.
 
-## Scaling and capping rates
-
-Say that you want to take a given mortality table, scale it by `130%`, and cap it at `1.0`. You can do this easily by [broadcasting](https://docs.julialang.org/en/v1/manual/arrays/index.html#Broadcasting-1) over the underlying rates (which is really just a vector of numbers at the end of the day):
-
-```julia
-issue_age = 30
-m = cso_2001.select[issue_age]
-
-scaled_m = min.(cso_2001.select[issue_age] .* 1.3, 1.0) # 130% and capped at 1.0 version of `m`
+```@example compare
+function relative_rates(old, new, issue_age, years)
+    a = MT.rates(old; issue_age, years)
+    b = MT.rates(new; issue_age, years)
+    [b[x] / a[x] for x in issue_age:(issue_age + years - 1)]
+end
+ratios = [relative_rates(cso01, cso17, age, 10) for age in 70:80]
+@assert last(ratios)[10] ≈ q17[89] / q01[89] # hide
+(first_year=last(ratios)[1], tenth_year=last(ratios)[10])
 ```
 
-Note that `min.(cso_2001.select .* 1.3, 1.0)` won't work because `cso_2001.select` is still a vector-of-vectors (a vector for each issue age). You need to drill down to a given issue age or use an `ultimate` table to manipulate the rates in this way.
+The denominator must be positive to interpret a ratio. To explore other pairs visually, see the [mortality table comparison tool](https://juliaactuary.org/tutorials/mortalitytablecomparison/).
+
+## Scale one assumption
+
+Suppose a sensitivity test calls for 130% of the 2017 probabilities at every age, capped at one. Broadcasting over one policy's vector preserves the attained-age indices. Each entry of `t.select` is itself a row, so choose the policy before applying the multiplier.
+
+```@example compare
+stress = min.(1.3 .* q17, 1.0)
+@assert axes(stress) == axes(q17) && last(stress) == 1 # hide
+(base=survivors(q17, 90), stressed=survivors(stress, 90))
+```
+
+`rates` gives us a checked copy, so we can keep both scenarios without editing the table. Reducing every rate to 85% would also reduce a terminal rate of one to 0.85. For a [full expectation](survival.md), decide how to model any remaining survivors.
+
+## Change the age convention
+
+If the experience data use age last birthday (ALB) and the assumption uses age nearest birthday (ANB), a single ALB year overlaps two ANB years. Under uniform deaths we can convert a complete set of rates. The last rate must be one since we have no rate at the next age.
+
+```@example compare
+nearest = MT.UltimateMortality([0.2, 0.5, 1.0]; start_age=80)
+last_birthday = MT.age_nearest_to_age_last(nearest)
+@assert MT.age_last_to_age_nearest(last_birthday) ≈ nearest # hide
+(anb=nearest[80], alb=last_birthday[80])
+```
+
+At exact age 80 we've crossed half of the ANB interval centred on 80. Of 100 who entered it, 90 remain. We expect 10 more deaths by the end of that interval and another 20 among the 80 who enter the next half-year. That gives ``30/90`` for ALB age 80. The inverse conversion works backward from the terminal age and can reject incompatible probabilities.
+
+## Selective lapses and Dukes–MacDonald
+
+If healthier lives are more likely to leave after a premium increase, mortality can rise among the policies that remain. The three Dukes–MacDonald methods allocate excess lapses differently. We'll use the example in [Doll (2003)](https://www.soa.org/globalassets/assets/library/newsletters/product-development-news/2003/july/pdn-2003-iss56-doll-a.pdf).
+
+The **point-in-scale** rate is the rate for the existing cohort at its current duration. The **select** rate applies to a newly underwritten life of the same attained age. Let those rates be 3% and 1%. We expected 10% to lapse, observed 85% and assume 80% effectiveness.
+
+```@example compare
+point, select_rate = 0.03, 0.01
+expected, total, effectiveness = 0.10, 0.85, 0.80
+methods_dm = (MT.dukes_macdonald1, MT.dukes_macdonald2, MT.dukes_macdonald3)
+adjusted = [f(point, select_rate, expected, total, effectiveness) for f in methods_dm]
+@assert adjusted ≈ [0.11, 0.07, 0.06] # hide
+round.(adjusted; digits=4)
+```
+
+Per 100 policies, 75 lapses are in excess of expectation. We treat 60 of those as select, leaving 15 other excess lapses and 15 policies still in force. The shortfall in deaths from the select group is ``60(0.03-0.01)=1.2``. Each method adds that shortfall to the point-in-scale rate over a different group.
+
+| Method | Group sharing the shortfall | Adjusted rate |
+|:---|:---|---:|
+| 1 | 15 continuing policies | 3% + 1.2/15 = 11% |
+| 2 | 15 continuing policies and 15 other excess lapses | 3% + 1.2/30 = 7% |
+| 3 | All 40 policies outside the select lapse group | 3% + 1.2/40 = 6% |
+
+On an exact-age select table, the table form reads the two rates from different rows at the same attained age. For grouped ages, use `rates` to obtain the two inputs and call the numerical form.
+
+```@example compare
+existing = MT.rates(cso17; issue_age=50)[60]
+new = MT.rates(cso17; issue_age=60)[60]
+inputs = (expected, total, effectiveness)
+@assert MT.dukes_macdonald1(cso17, 50, 60, inputs...) ≈ MT.dukes_macdonald1(existing, new, inputs...) # hide
+MT.dukes_macdonald1(cso17, 50, 60, inputs...)
+```
+
+Check that the group in the denominator is nonempty and the resulting probability is between zero and one. The formulas do not cap the answer.
