@@ -277,7 +277,9 @@ const get_SOA_table = table
 tableinfo(k::Union{Int, AbstractString}) = tableinfo(table(k))
 
 function MortalityTable(raw::RawTable)
-    s, b = _select_and_ultimate(raw.blocks, "blocks", raw.metadata.name)
+    n = length(raw.blocks)
+    n in (1, 2) || throw(ArgumentError("$(raw.metadata.name) has $n blocks; expected ultimate rates, or select rates and then ultimate rates"))
+    s, b = n == 1 ? nothing : first(raw.blocks), last(raw.blocks)
     length(b.labels) == 1 && b.labels[1] isa UnitRange || throw(ArgumentError("expected consecutive ultimate ages"))
     u = _store(_normalize(b, 1), (TableAxis(:attained_age, b.labels[1]),))
     isnothing(s) && return MortalityTable(u; metadata = raw.metadata)

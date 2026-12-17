@@ -95,6 +95,7 @@ If a terminal rate exceeds one, fixing the endpoint alone cannot make that rate 
 | `id = MT.table_source_map[name]` | `ids = MT.table_source_map[name]`, then `only(ids)` if uniqueness is required | One name may have several IDs. `MT.table(name)` lists the candidates in an error. |
 | `MT.table(name; source_map=my_ids)` | `MT.table(my_ids[name])` for a dictionary of integer IDs | Resolve custom aliases before loading. |
 | `MT.readXTbML(path)` | `raw = MT.rawtable(path)`, then `MT.MortalityTable(raw)` for a supported mortality file | A local file has no bundled interpretation. Check that the values are annual probabilities per one. |
+| `MT.MortalityTable(CSV.File(path; header=false))` on any SOA layout | The same call for consecutive ultimate ages, or exact issue ages and durations followed by ultimate ages. `MT.rawtable(CSV.File(path; header=false))` for the rest | 3.x kept only the first of several rate columns, and read a file with two sets of lapse rates as one select mortality table. Both now raise an `ArgumentError`. |
 | `MT.read_tables(dir)[name]` | `MT.read_tables(dir)[relpath(path, dir)]` | Paths distinguish files with duplicate names. External results are unresolved. |
 | Mutate `MT.table(id)` and load it again elsewhere | Keep the edited object or pass an adjusted vector explicitly | Each call owns its arrays, so one scenario cannot change another by editing a cached table. |
 

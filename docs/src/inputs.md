@@ -95,7 +95,7 @@ xml = MT.rawtable(path)
 (name=xml.metadata.name, ages=only(xml.blocks).labels)
 ```
 
-Reading a path or CSV preserves published cells without applying the bundled registry. Check the units, axis labels, blank cells and event before asking for a mortality table. `MT.MortalityTable(raw)` accepts a single block of consecutive ultimate ages, or an exact issue-age by duration block followed by ultimate ages. Durations must start at one. The constructor assumes the rates are already per one.
+Reading a path or CSV preserves published cells without applying the bundled registry. Check the units, axis labels, blank cells and event before asking for a mortality table. `MT.MortalityTable(raw)` accepts a single block of consecutive ultimate ages, or an exact issue-age by duration block followed by ultimate ages. Durations must start at one. The constructor assumes the rates are already per one. For any other layout it raises an `ArgumentError`, so that no rate is dropped or moved to another age. `MT.MortalityTable(file)` on a CSV file applies the same rules.
 
 ```@example company
 from_xml = MT.MortalityTable(xml)
