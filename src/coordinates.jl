@@ -59,9 +59,11 @@ ImprovementScale
 """
     TableSet
 
-Named components of one file, in file order. Inspect `keys(s)`, `pairs(s)` or
-`length(s)`. Use a name such as `s[:employee]` to choose a population, or
-`s[i]` for the component at one-based position `i`.
+Named components of one file, in file order. Use a name such as `s[:employee]` to
+choose a population, or `s[i]` for the component at one-based position `i`.
+
+As with a `NamedTuple`, iteration gives the components and `pairs(s)` gives them with
+their names. `keys`, `values`, `haskey`, `get` and `length` also work.
 
 Call [`tableinfo`](@ref) on the chosen component. Other components can have
 different populations, periods or measures.
@@ -78,6 +80,14 @@ Base.keys(s::TableSet) = first.(s.tables)
 Base.pairs(s::TableSet) = copy(s.tables)
 Base.length(s::TableSet) = length(s.tables)
 Base.getindex(s::TableSet, i::Integer) = last(s.tables[i])
+Base.eltype(::Type{TableSet}) = ActuarialTable
+Base.iterate(s::TableSet, i = 1) = i > length(s) ? nothing : (s[i], i + 1)
+Base.firstindex(s::TableSet) = 1
+Base.lastindex(s::TableSet) = length(s)
+Base.haskey(s::TableSet, k::Symbol) = k in keys(s)
+Base.haskey(s::TableSet, i::Integer) = 1 <= i <= length(s)
+Base.get(s::TableSet, k, default) = haskey(s, k) ? s[k] : default
+Base.get(f::Base.Callable, s::TableSet, k) = haskey(s, k) ? s[k] : f()
 function Base.getindex(s::TableSet, k::Symbol)
     i = findfirst(==(k), keys(s))
     isnothing(i) && throw(KeyError(k))

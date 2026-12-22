@@ -390,6 +390,18 @@ end
     @test_throws KeyError MT.table(3142)[:widow]
 end
 
+@testset "A table set is a collection of its components" begin
+    s = MT.table(3142)
+    @test collect(s) == values(s) == [s[i] for i in 1:length(s)] == last.(pairs(s))
+    @test [t for t in s] == [s[k] for k in keys(s)]
+    @test first(s) == s[begin] == s[:employee] && s[end] == s[:disabled_retiree]
+    @test !isempty(s) && eltype(s) == MT.ActuarialTable
+    @test haskey(s, :employee) && !haskey(s, :widow)
+    @test haskey(s, 3) && !haskey(s, 0) && !haskey(s, 4)
+    @test get(s, :employee, nothing) == s[:employee] && get(s, :widow, nothing) === nothing
+    @test get(() -> 0, s, 4) == 0
+end
+
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
 # https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf
 @testset "MP-2021 published period rates and cohort expectations" begin
