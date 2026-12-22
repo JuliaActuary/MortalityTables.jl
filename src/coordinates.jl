@@ -78,8 +78,8 @@ struct TableSet <: ActuarialTable
 end
 Base.keys(s::TableSet) = first.(s.tables)
 Base.pairs(s::TableSet) = copy(s.tables)
+Base.values(s::TableSet) = last.(s.tables)
 Base.length(s::TableSet) = length(s.tables)
-Base.getindex(s::TableSet, i::Integer) = last(s.tables[i])
 Base.eltype(::Type{TableSet}) = ActuarialTable
 Base.iterate(s::TableSet, i = 1) = i > length(s) ? nothing : (s[i], i + 1)
 Base.firstindex(s::TableSet) = 1
@@ -88,6 +88,7 @@ Base.haskey(s::TableSet, k::Symbol) = k in keys(s)
 Base.haskey(s::TableSet, i::Integer) = 1 <= i <= length(s)
 Base.get(s::TableSet, k, default) = haskey(s, k) ? s[k] : default
 Base.get(f::Base.Callable, s::TableSet, k) = haskey(s, k) ? s[k] : f()
+Base.getindex(s::TableSet, i::Integer) = last(s.tables[i])
 function Base.getindex(s::TableSet, k::Symbol)
     i = findfirst(==(k), keys(s))
     isnothing(i) && throw(KeyError(k))
@@ -438,19 +439,22 @@ function _table_summary(io, t)
     end
     return
 end
-function Base.show(io::IO, t::ValueTable)
-    print(io, _table_name(t), " ")
-    return _table_summary(io, t)
+# One line, with the calculations behind a projected table, which has the name of its source.
+function Base.show(io::IO, t::Union{MortalityTable, ValueTable})
+    isnothing(t.metadata.id) && isnothing(t.metadata.name) || print(io, _table_name(t), " ")
+    _table_summary(io, t)
+    foreach(step -> print(io, ", ", step), _calculations(t.info.source))
+    return
 end
-function Base.show(io::IO, t::TableSet)
-    print(io, "TableSet ", _table_name(t), " with ", length(t), " components")
+Base.show(io::IO, t::TableSet) = print(io, "TableSet ", _table_name(t), " with ", length(t), " components")
+function Base.show(io::IO, ::MIME"text/plain", t::TableSet)
+    show(io, t)
     for (k, v) in t.tables
         print(io, "\n  :", k, "  ")
         _table_summary(io, v)
     end
     return
 end
-Base.show(io::IO, ::MIME"text/plain", t::Union{ValueTable, TableSet}) = show(io, t)
 
 # Fast path for consecutive exact ages. Only inspect the requested horizon.
 _exact(a) = a.labels isa UnitRange && a.coverage.kind == LabelCoverage.Exact && isempty(a.coverage.bounds)

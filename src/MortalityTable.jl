@@ -171,6 +171,13 @@ function _calculation(d::Derivation)
     issued = isnothing(p.issue_age) ? "" : "issued at $(p.issue_age) and "
     return "cohort $(issued)aged $(p.age) in $(p.year), improved from $(p.base_year) with $scale"
 end
+_origin(source::Union{Nothing, SOASource}) = source
+_origin(d::Derivation) = _origin(first(d.inputs))
+# The hashes stay available as fields. The blocks tell the components of one file apart.
+Base.show(io::IO, s::SOASource) =
+    print(io, "SOA ", s.id, length(s.blocks) == 1 ? " block " : " blocks ", join(s.blocks, ", "))
+Base.show(io::IO, d::Derivation) =
+    join(io, [something(_origin(d), "a table without a recorded source"); _calculations(d)], ", ")
 
 # A calculated table keeps the metadata of the table it came from, so the labels say so.
 function Base.show(io::IO, ::MIME"text/plain", mt::MortalityTable)

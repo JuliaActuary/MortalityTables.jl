@@ -311,8 +311,8 @@ end
         @test length(repr("text/plain", a)) < 750
     end
     s = MT.table(3142)
-    @test length(split(repr(s), '\n')) == 4
-    @test occursin(":disabled_retiree", repr(s))
+    @test length(split(repr("text/plain", s), '\n')) == 4
+    @test occursin(":disabled_retiree", repr("text/plain", s))
     s[1].ultimate[firstindex(s[1].ultimate)] = 0.67
     @test s != MT.table(3142)
     for id in (3125:3132..., 3143:3150...)
@@ -400,6 +400,23 @@ end
     @test haskey(s, 3) && !haskey(s, 0) && !haskey(s, 4)
     @test get(s, :employee, nothing) == s[:employee] && get(s, :widow, nothing) === nothing
     @test get(() -> 0, s, 4) == 0
+end
+
+@testset "One-line printing" begin
+    vbt, base, mp = MT.table(1118), MT.table(3534), MT.table(3612)
+    @test string(vbt) == "SOA 1118 SelectUltimateTable death (1 year) issue_age 0:99 duration 1:25 attained_age 25:120"
+    period = MT.improve(base, mp; year = 2025)
+    @test string(period) == string(base) * ", improved from 2012 to 2025 with scale SOA 3612"
+    @test string(MT.MortalityTable([0.1, 0.2])) == "UltimateTable death (1 year) attained_age 1:2"
+    @test string(MT.table(3142)) == "TableSet SOA 3142 with 3 components"
+    @test string(MT.tableinfo(vbt).source) == "SOA 1118 blocks 1, 2"
+    @test string(MT.tableinfo(period).source) == "SOA 3534 block 1, improved from 2012 to 2025 with scale SOA 3612"
+    raw = MT.rawtable(1118)
+    @test string(raw) == "RawTable SOA 1118 with 2 blocks"
+    @test repr("text/plain", raw) == string(raw) * "\n  RawBlock with labels 0:99 and 1:25\n  RawBlock with labels 25:120"
+    for t in (vbt, base, period, mp, MT.table(1701), MT.table(353), MT.table(1531), raw, MT.tableinfo(vbt).source)
+        @test !occursin('\n', string(t)) && length(string(t)) < 200
+    end
 end
 
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.

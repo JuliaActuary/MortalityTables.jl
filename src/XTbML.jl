@@ -61,6 +61,13 @@ struct RawTable
     content_code::Union{Nothing, Int}
     blocks::Vector{RawBlock}
 end
+Base.show(io::IO, b::RawBlock) =
+    print(io, "RawBlock with labels ", join(map(l -> string(first(l), l isa UnitRange ? ":" : "…", last(l)), b.labels), " and "))
+Base.show(io::IO, t::RawTable) = print(io, "RawTable ", _table_name(t), " with ", length(t.blocks), length(t.blocks) == 1 ? " block" : " blocks")
+function Base.show(io::IO, ::MIME"text/plain", t::RawTable)
+    show(io, t)
+    return foreach(b -> print(io, "\n  ", b), t.blocks)
+end
 
 _optional(T, x) = isnothing(x) ? nothing : parse(T, x)
 _attr(n, k) = !isnothing(XML.attributes(n)) && haskey(XML.attributes(n), k) ? n[k] : nothing
