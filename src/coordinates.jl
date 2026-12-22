@@ -416,7 +416,7 @@ Base.hash(t::TableSet, h::UInt) = _hash_rates(t.tables, hash(t.metadata, hash(Ta
 
 _table_name(t) = isnothing(t.metadata.id) ? something(t.metadata.name, string(nameof(typeof(t)))) : "SOA $(t.metadata.id)"
 @noinline function _unsupported(t, name, x, labels)
-    throw(KeyError("$(_table_name(t)) $name=$x outside supported labels $(first(labels)):$(last(labels))"))
+    throw(ArgumentError("$(_table_name(t)) $name=$x outside supported labels $(first(labels)):$(last(labels))"))
 end
 
 function _table_summary(io, t)

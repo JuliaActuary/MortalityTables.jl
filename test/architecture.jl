@@ -81,7 +81,7 @@ end
     for x in (65, 66, 78, 95, 120)
         @test c.ultimate[x] ≈ MT.improve(base, mp; year = 2025 + x - 65).ultimate[x]
     end
-    @test_throws KeyError MT.improve(base, mp; year = 2038, extrapolation = :error)
+    @test_throws ArgumentError MT.improve(base, mp; year = 2038, extrapolation = :error)
     l = MT.table(2759)
     qs = MT.lives_to_rates(l).ultimate
     @test last(qs) == 1
@@ -123,10 +123,10 @@ end
     t = MT.table(1118)
     # the row for issue age 99 ends at 120, before its 25 select years do
     @test t[MT.locate(t, (issue_age = 99, duration = 22))] == 1
-    @test_throws KeyError MT.locate(t, (issue_age = 99, duration = 23))
+    @test_throws ArgumentError MT.locate(t, (issue_age = 99, duration = 23))
     for x in 95:99, d in 1:30
         x + d - 1 <= 120 && @test !ismissing(t[MT.locate(t, (issue_age = x, duration = d))])
-        x + d - 1 > 120 && @test_throws KeyError MT.locate(t, (issue_age = x, duration = d))
+        x + d - 1 > 120 && @test_throws ArgumentError MT.locate(t, (issue_age = x, duration = d))
     end
     @test (@inferred MT.rates(t; issue_age = 40)) isa AbstractVector{Float64}
     @test (@inferred MT.rates(MT.table(352); issue_age = 13)) isa AbstractVector{Float64}
@@ -148,7 +148,7 @@ end
     later = MortalityTable(UltimateMortality([0.25]; start_age = 60); metadata = t.metadata)
     @test MT.axislabels(later) == (attained_age = 60:60,)
     @test later[MT.locate(later, (attained_age = 60,))] == 0.25
-    @test_throws KeyError MT.locate(later, (attained_age = 1,))
+    @test_throws ArgumentError MT.locate(later, (attained_age = 1,))
     # the same rates with another interpretation are another table
     base = MT.table(3534)
     unchanged = MT.improve(base, MT.table(3612); year = 2012)
@@ -221,7 +221,7 @@ end
         @test MT.cohort(b, mp; age = 18, year = 2025, last_age = 18).ultimate[18] ≈ p.ultimate[18]
         @test MT.improve(b, mp; year = stop + 1).ultimate[18] ≈
             MT.improve(b, mp; year = stop).ultimate[18] * (1 - mp[attained_age = 20, calendar_year = stop])
-        @test_throws KeyError MT.improve(b, mp; year = stop + 1, extrapolation = :error)
+        @test_throws ArgumentError MT.improve(b, mp; year = stop + 1, extrapolation = :error)
     end
     generation = MT.cohort(b, MT.table(3611); age = 65, year = 2025)
     q = MT.rates(generation; issue_age = 66)
@@ -245,9 +245,9 @@ end
         (values = (attained_age = 60, calendar_year = 2021),)
     base = MT.MortalityTable(MT.UltimateMortality([0.5]; start_age = 60))
     @test MT.improve(base, s; base_year = 2019, year = 2023).ultimate[60] ≈ 0.5 * 0.99 * 0.98^3
-    @test_throws KeyError MT.improve(base, s; base_year = 2019, year = 2023, extrapolation = :error)
+    @test_throws ArgumentError MT.improve(base, s; base_year = 2019, year = 2023, extrapolation = :error)
     once = MT.ImprovementScale([0.01 0.02]; ages = 60:60, years = 2020:2021)
-    @test_throws KeyError MT.improve(base, once; base_year = 2019, year = 2022)
+    @test_throws ArgumentError MT.improve(base, once; base_year = 2019, year = 2022)
     @test_throws ArgumentError MT.ImprovementScale([0.01]; extrapolation = :repeat)
 
     # select rates past the last ultimate age are projected too
@@ -380,6 +380,14 @@ end
 ", text(later))
     @test occursin("annual rates from survivor counts
 ", text(MT.lives_to_rates(MT.table(2759))))
+end
+
+@testset "Lookup errors print as sentences" begin
+    message = sprint(showerror, @test_throws(ArgumentError, MT.rates(MT.table(1118); issue_age = 130)).value)
+    @test message == "ArgumentError: SOA 1118 issue_age=130 outside supported labels 0:99"
+    # indexing with a missing label or name is still a KeyError, as for other collections
+    @test_throws KeyError MT.table(1701)[20]
+    @test_throws KeyError MT.table(3142)[:widow]
 end
 
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
