@@ -45,4 +45,6 @@ export MortalityTable,
     age_nearest_to_age_last,
     age_last_to_age_nearest
 
+VERSION >= v"1.11" && include("public.jl")
+
 end # module
