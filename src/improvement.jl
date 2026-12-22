@@ -96,7 +96,7 @@ function improve(base::MortalityTable, scale::ImprovementScale; year, base_year 
             end, firstindex(row) - 1
         )
     end
-    return SelectUltimateTable(OffsetArray(collect(rows), firstindex(base.select) - 1), ultimate, info, base.metadata)
+    return SelectUltimateTable(_store_rows(rows, firstindex(base.select)), ultimate, info, base.metadata)
 end
 
 """

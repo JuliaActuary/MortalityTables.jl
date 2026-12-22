@@ -148,6 +148,12 @@ function _stitch(raw, entries)
     return selectdim(v, 1, order) |> copy, (_labels(labels[order]), tail...)
 end
 
+# Rows with and without `missing` rates have two types. Collecting them would give an abstract
+# element type, from which `rates` cannot be inferred, so store their exact union.
+function _store_rows(rows, first_age)
+    T = mapreduce(typeof, (a, b) -> Union{a, b}, rows)
+    return OffsetArray(Vector{T}(rows), first_age - 1)
+end
 function _select_ultimate(s, u, info, md)
     x, d, a = info.axes
     ultimate = _store(u, (a,))
@@ -162,8 +168,7 @@ function _select_ultimate(s, u, info, md)
         v = any(ismissing, row) ? row : collect(skipmissing(row))
         _select_row(age, v, ultimate)
     end
-    T = mapreduce(typeof, (a, b) -> Union{a, b}, rows)
-    return SelectUltimateTable(OffsetArray(Vector{T}(rows), first(x.labels) - 1), ultimate, info, md)
+    return SelectUltimateTable(_store_rows(rows, first(x.labels)), ultimate, info, md)
 end
 
 const _periods = Dict("-" => nothing, "year" => Year(1), "week" => Week(1), "month" => Month(1), "day" => Day(1))

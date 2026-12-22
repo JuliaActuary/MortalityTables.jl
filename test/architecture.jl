@@ -429,6 +429,15 @@ end
     @test_throws ArgumentError MT.table(Int32(0))
 end
 
+@testset "Rates of an improved select table are inferred" begin
+    # 1118 has rows with and without missing rates
+    base, scale = MT.table(1118), MT.table(924)
+    improved = MT.improve(base, scale; base_year = 2001, year = 2010)
+    q = @inferred MT.rates(improved; issue_age = 40)
+    @test all(q[a] ≈ r * (1 - scale[a])^9 for (a, r) in pairs(MT.rates(base; issue_age = 40)))
+    @test eltype(improved.select) == eltype(base.select)
+end
+
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
 # https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf
 @testset "MP-2021 published period rates and cohort expectations" begin
