@@ -19,6 +19,15 @@ end
     end
 end
 
+if VERSION >= v"1.11"
+    @testset "every documented name is public" begin
+        documented = [b.var for b in keys(Base.Docs.meta(MortalityTables)) if b.mod === MortalityTables]
+        @test length(documented) > 60
+        @test isempty(filter(n -> !Base.ispublic(MortalityTables, n), documented))
+        @test !Base.ispublic(MortalityTables, :_rate)
+    end
+end
+
 include("CSV.jl")
 include("basic.jl")
 include("age_basis.jl")
@@ -35,3 +44,4 @@ include("dukes_macdonald.jl")
 include("projection_scale.jl")
 include("MortalityTables.jl")
 include("get_SOA_tables.jl")
+include("architecture.jl")

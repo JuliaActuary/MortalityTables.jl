@@ -4,12 +4,16 @@ _point_in_scale_and_select(table, issue_age, attained_age) =
     (table.select[issue_age][attained_age], table.select[attained_age][attained_age])
 
 """
-  dukes_macdonald1(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald1(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald1(table, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
 
-  dukes_macdonald1(selectultimate, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
+Estimate mortality after excess lapses. Method 1 spreads the mortality shortfall
+over the policies that stay in force.
 
-Two methods are available, one takes the point_in_scale and select_rate directly. See https://www.soa.org/globalassets/assets/library/newsletters/product-development-news/2003/july/pdn-2003-iss56-doll-a.pdf for information on terminology. 
-The other method takes a SelectUltimateTable from MortalityTables.jl and calculates the point_in_scale and select_rate from the table.
+Give the current cohort rate and the newly selected rate at the same attained
+age. Alternatively supply a select table with exact rows for both issue ages.
+The denominator is one minus total lapses.
+Check that it is positive before applying the formula.
 """
 function dukes_macdonald1(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
   excess_lapses = total_lapses - base_lapses
@@ -23,12 +27,16 @@ dukes_macdonald1(table, issue_age, attained_age, base_lapses, total_lapses, effe
   dukes_macdonald1(_point_in_scale_and_select(table, issue_age, attained_age)..., base_lapses, total_lapses, effectiveness)
 
 """
-  dukes_macdonald2(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
-  
-  dukes_macdonald2(selectultimate, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald2(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald2(table, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
 
-Two methods are available, one takes the point_in_scale and select_rate directly. See https://www.soa.org/globalassets/assets/library/newsletters/product-development-news/2003/july/pdn-2003-iss56-doll-a.pdf for information on terminology. 
-The other method takes a SelectUltimateTable from MortalityTables.jl and calculates the point_in_scale and select_rate from the table.
+Estimate mortality after excess lapses. Method 2 spreads the mortality shortfall
+over continuing policies and excess lapses outside the select group.
+
+Give the current cohort rate and the newly selected rate at the same attained
+age. Alternatively supply a select table with exact rows for both issue ages.
+The denominator is one minus base lapses and the select share of excess lapses.
+Check that it is positive before applying the formula.
 """
 function dukes_macdonald2(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
   excess_lapses = total_lapses - base_lapses
@@ -43,12 +51,16 @@ dukes_macdonald2(table, issue_age, attained_age, base_lapses, total_lapses, effe
   dukes_macdonald2(_point_in_scale_and_select(table, issue_age, attained_age)..., base_lapses, total_lapses, effectiveness)
 
 """
-  dukes_macdonald3(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
-  
-  dukes_macdonald3(selectultimate, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald3(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
+    dukes_macdonald3(table, issue_age, attained_age, base_lapses, total_lapses, effectiveness)
 
-Two methods are available, one takes the point_in_scale and select_rate directly. See https://www.soa.org/globalassets/assets/library/newsletters/product-development-news/2003/july/pdn-2003-iss56-doll-a.pdf for information on terminology. 
-The other method takes a SelectUltimateTable from MortalityTables.jl and calculates the point_in_scale and select_rate from the table.
+Estimate mortality after excess lapses. Method 3 spreads the mortality shortfall
+over all policies outside the select lapse group.
+
+Give the current cohort rate and the newly selected rate at the same attained
+age. Alternatively supply a select table with exact rows for both issue ages.
+The denominator is one minus the select share of excess lapses.
+Check that it is positive before applying the formula.
 """
 function dukes_macdonald3(point_in_scale, select_rate, base_lapses, total_lapses, effectiveness)
   excess_lapses = total_lapses - base_lapses

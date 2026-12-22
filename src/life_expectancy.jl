@@ -1,13 +1,14 @@
 """
-    curtate_life_expectancy(rates, age)
+    curtate_life_expectancy(rates, age; through_age=nothing)
     curtate_life_expectancy(law, age; rtol, atol)
 
 The curtate expectation of life at `age`: the expected number of whole years lived after `age`,
 ``e_x = \\sum_{k \\ge 1} {}_kp_x``, where ``{}_kp_x`` is `survival(m, age, age + k)`.
 
-For a vector of rates, `age` is a whole age in the table. The sum runs to the table's last age,
-where the expectancy is zero, even if the table does not end with a rate of one. An age outside
-the table is a `BoundsError`.
+For a vector of rates, `age` is a whole age in the table. The last rate covers the year ending at
+`lastindex(rates) + 1`. Supply `through_age` to count completed years up to that
+endpoint or an earlier one. A full expectation requires a rate of one along the path.
+A starting age outside the table raises a `BoundsError`.
 
 For a parametric law, `age` is any real age up to `omega(law)`. An age past `omega` is a
 `DomainError`.
@@ -28,7 +29,7 @@ zero), or an `ArgumentError` names the one that is not.
 See also [`complete_life_expectancy`](@ref).
 
 # Examples
-```julia-repl
+```jldoctest
 julia> qs = UltimateMortality([0.1, 0.3, 0.6, 1]);
 
 julia> curtate_life_expectancy(qs, 0) # 0.9 + 0.9 * 0.7 + 0.9 * 0.7 * 0.4
@@ -38,19 +39,32 @@ julia> curtate_life_expectancy(qs, 3)
 0.0
 ```
 """
-function curtate_life_expectancy(table::AbstractArray, age::Integer)
-    # sum of the survival probabilities to each later whole age, accumulated in a single pass
-    # rather than recomputed from `age` each time. `table[age]` is read first, so an age outside
-    # the table is a BoundsError rather than an empty sum. The sum starts from the rates' numeric
-    # type, not from `p`, whose rate can be `missing` at the last age.
-    p = one(_rate_type(table)) * (1 - table[age])
-    s = zero(_rate_type(table))
-    for a in (age + 1):lastindex(table)
-        s += p
-        p *= 1 - table[a]
+function curtate_life_expectancy(table::AbstractVector, age::Integer; through_age=nothing)
+    stop = _endpoint(table,age,through_age)
+    p = one(_rate_type(table))
+    e = zero(p)
+    for a in age:floor(Int,stop)-1
+        q = _checked_rate(table,a)
+        isone(q) && return e
+        p *= 1-q
+        e += p
     end
-    return s
+    isnothing(through_age) && _incomplete(age,p,stop,:curtate_life_expectancy)
+    e
 end
+function _endpoint(table,age,through)
+    firstindex(table)<=age<lastindex(table)+1 || throw(BoundsError(table,age))
+    stop = something(through,lastindex(table)+1)
+    age<=stop<=lastindex(table)+1 || throw(DomainError(stop,"outside table support"))
+    stop
+end
+function _checked_rate(v,a)
+    q = v[a]
+    !ismissing(q) && 0<=q<=1 || throw(DomainError(q,"invalid rate at age $a"))
+    q
+end
+_incomplete(age,p,stop,f) = throw(DomainError(stop,
+    "surviving share $p at the end of coverage. For a temporary expectation use $f(q, $age; through_age=$stop)"))
 
 # the type of a law's survival values from `age`
 _expectancy_type(m::ParametricMortality, age) = typeof(survival(m, age, age))
@@ -97,7 +111,7 @@ function curtate_life_expectancy(
 end
 
 """
-    complete_life_expectancy(rates, age, dist = UniformDeaths())
+    complete_life_expectancy(rates, age, dist = UniformDeaths(); through_age=nothing)
     complete_life_expectancy(law, age, dist = UniformDeaths(); rtol, atol, maxevals)
 
 The complete expectation of life at `age`: the expected remaining lifetime,
@@ -106,8 +120,10 @@ The complete expectation of life at `age`: the expected remaining lifetime,
 
 For a vector of rates, survival within each year of age follows the `DeathDistribution` `dist`,
 and survival is integrated one year of age at a time. A fractional `age` conditions on survival
-to `age`, as `survival` does. The integral runs to the table's last age, where the expectancy is
-zero. An age outside the table is a `BoundsError`.
+to `age`, as `survival` does. The integral includes the last covered interval.
+Use `through_age` for a temporary expectation ending at that exact age, including a
+fractional age. The full expectation requires a rate of one along the path. A starting
+age outside the table raises a `BoundsError`.
 
 For a parametric law, survival is integrated with QuadGK up to `omega(law)`. `dist` is accepted
 and ignored, since a law is continuous. With a finite `omega`, survival left at `omega` counts as
@@ -124,31 +140,39 @@ slowly, or the integral may need a larger `maxevals`.
 See also [`curtate_life_expectancy`](@ref).
 
 # Examples
-```julia-repl
+```jldoctest
 julia> qs = UltimateMortality([0.1, 0.3, 0.6, 1]);
 
-julia> complete_life_expectancy(qs, 0) # 0.95 + 0.9 * 0.85 + 0.9 * 0.7 * 0.7
-2.156
+julia> round(complete_life_expectancy(qs, 0); digits=6) # 0.95 + 0.9 * 0.85 + 0.9 * 0.7 * 0.7 + 0.9 * 0.7 * 0.4 * 0.5
+2.282
 
-julia> complete_life_expectancy(qs, 0.5, ConstantForce())
-1.7198453593325438
+julia> round(complete_life_expectancy(qs, 0.5, ConstantForce()); digits=6)
+1.719845
 ```
 """
-function complete_life_expectancy(table::AbstractArray, age::Real, dist::DeathDistribution = UniformDeaths())
-    # past the last age the loop below is empty, and the year containing an age just past it
-    # has a rate, so the age is checked against the table
-    firstindex(table) <= age <= lastindex(table) || throw(BoundsError(table, age))
-    # the integral of survival from `age` over each year of age, in which survival is smooth,
-    # times `p`, the survival from `age` to the start of that year
-    T = _survival_type(table, age, float(age))
+function complete_life_expectancy(table::AbstractVector, age::Real, dist::DeathDistribution=UniformDeaths(); through_age=nothing)
+    stop = _endpoint(table,age,through_age)
+    T = _survival_type(table,float(age),stop)
     e, p = zero(T), one(T)
-    for to in (floor(Int, age) + 1):lastindex(table)
-        from = max(age, oftype(age, to - 1))
-        e += p * quadgk(u -> survival(table, from, u, dist), from, to)[1]
-        p *= survival(table, from, to, dist)
+    for x in floor(Int,age):ceil(Int,stop)-1
+        q = _checked_rate(table,x)
+        left,right = max(T(age),T(x)),min(T(stop),T(x+1))
+        s, d = survival_decrement(table,left,right,dist)
+        e += p * _years_lived(dist,right-left,s,d)
+        isone(q) && right==x+1 && return e
+        p *= s
     end
-    return e
+    isnothing(through_age) && _incomplete(age,p,stop,:complete_life_expectancy)
+    e
 end
+
+# Expected years lived over `h` years within a year of age, given survival `s` and decrement `d`
+# over them: the integral of the conditional survival curve.
+_years_lived(::UniformDeaths,h,s,d) = h*(1+s)/2
+_years_lived(::ConstantForce,h,s,d) = iszero(d) ? h : h*(d/_hazard(s,d))
+_years_lived(::Balducci,h,s,d) = iszero(d) ? h : iszero(s) ? zero(h*s) : h*s*(_hazard(s,d)/d)
+# -log(s), from whichever of the two probabilities is the more precise
+_hazard(s,d) = 2d <= 1 ? -log1p(-d) : -log(s)
 
 function complete_life_expectancy(
         m::ParametricMortality, age::Real, ::DeathDistribution = UniformDeaths();

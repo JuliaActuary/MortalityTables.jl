@@ -1,6 +1,6 @@
 ["mort.soa.org"]
-git-tree-sha1 = "6164a6026f108fe95828b689fcd3b992acbff7c3"
+git-tree-sha1 = "5edc97f38ebd48e5d040a720f9bd9afd43f299d2"
 
     [["mort.soa.org".download]]
-    sha256 = "6f5eb4909564b55a3397ccf4f4c74290e002f7e2e2474cebeb224bb23a9a2606"
-    url = "https://github.com/JuliaActuary/Artifacts/raw/v2020-02-15/mort.soa.org/2020-02-15.tar.gz"
+    sha256 = "098e5f0cd8e8f976918ab7cc6cace4cfae03f419e105d880474b500404b6d87b"
+    url = "https://github.com/JuliaActuary/Artifacts/raw/v2026-12-12/mort.soa.org/2026-12-12.tar.gz"

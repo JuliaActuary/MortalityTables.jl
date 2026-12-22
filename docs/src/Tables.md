@@ -1,263 +1,107 @@
-# Tables
+# Choosing rates for a policy
 
-```@meta
-CurrentModule = MortalityTables
+You know which study you want, but what's its SOA table ID? And if the file gives several rates at the same age, which one applies to your policy?
+
+## Find a table by name
+
+Suppose you need the 2015 VBT for female nonsmokers in the RR100 class. We can search the names in `MT.table_source_map` without loading any files. Start with `"2015 VBT"` to see the whole family or include more of the name to narrow the results.
+
+```@example lookup
+import MortalityTables as MT
+
+function find_tables(text)
+    catalogue = MT.table_source_map
+    matches = sort([name for name in keys(catalogue)
+                    if occursin(lowercase(text), lowercase(name))])
+    [(name=name, ids=catalogue[name]) for name in matches]
+end
+
+matches = find_tables("2015 VBT Female Non-Smoker RR100")
+@assert [m.ids for m in matches] == [[3214], [3224]] # hide
+matches
 ```
 
-```@contents
-Pages = ["Tables.md"]
-Depth = 5
+The two names differ in the age convention. For age last birthday (ALB) use `MT.table(3214)`. For age nearest birthday (ANB) use `MT.table(3224)`.
+
+Each name maps to a vector of IDs because several files can share a name. `MT.table(name)` accepts an exact, unambiguous name. If the name is ambiguous, the error lists the IDs to choose from. If there's no exact match, the error suggests the closest name.
+
+## Choose a series
+
+Now suppose an employee retires at 60 and we want the mortality rate for her first year in retirement. Searching for the RPH-2014 total dataset for women gives one file, but the file contains three series.
+
+```@example lookup
+result = only(find_tables("RPH-2014 Rates-Total Dataset-Female"))
+id = only(result.ids)
+@assert id == 3142 # hide
+rph = MT.table(id)
+@assert keys(rph) == [:employee, :healthy_annuitant, :disabled_retiree] # hide
+rph
 ```
 
-## Loading Tables
+The result is a `TableSet`. Each key identifies a **component**, a table with its own interpretation. Assuming she retired in good health, we choose `:healthy_annuitant`. We can check how much that choice matters by looking up the same age in the employee table.
 
-There are a variety of ways to load your own tables, reference online tables, or load bundled tables:
-
-### Bundled [mort.SOA.org](https://mort.soa.org) Tables
-
-Comes with some tables built in via [mort.SOA.org](https://mort.soa.org) and by using [you agree to their terms](https://mort.soa.org/TermsOfUse.aspx).
-
-!!! note
-    Many mortality tables from `mort.SOA.org` have been tested to work, however not *all* mortality tables have been tested. Additionally, `mort.SOA.org` provides non-mortality rate tables which may not be properly parsed by this package. Try it and look at a few of the resulting values. If you encounter any issues, please [file an issue](https://github.com/JuliaActuary/MortalityTables.jl/issues).
-
-Sample of some of the included table sets:
-
-```plaintext
-2017 Loaded CSO
-2015 VBT
-2001 VBT
-2001 CSO
-1980 CSO
-1980 CET
+```@example lookup
+retired = rph[:healthy_annuitant]
+info = MT.tableinfo(retired)
+employee_q = MT.rates(rph[:employee]; issue_age=60, years=1)
+retired_q = MT.rates(retired; issue_age=60, years=1)
+@assert employee_q[60] == 0.003009 && retired_q[60] == 0.005931 # hide
+(employee=employee_q[60], retired=retired_q[60], year=info.base_year)
 ```
 
-The names of the bundled tables are the keys of `MortalityTables.table_source_map`, which maps each name to its mort.SOA.org id.
+The retiree rate is almost double the employee rate. The two groups have different experience, so the comparison alone tells us little about the effect of retiring on one woman's health. These are rates for 2014. For a retirement in a later year you may also want to [project improvement](improvement.md).
 
-If you would like more tables added by default, please open a GitHub issue with the request.
+Both components are ultimate tables. Age alone determines the annual rate. Here `issue_age=60` tells `rates` where to start, and `years=1` limits the check to the year ending at 61.
 
-### Other [mort.SOA.org](https://mort.soa.org) Tables
+## What did we load?
 
-Given a table id ([for example](https://mort.soa.org/ViewTable.aspx?&TableIdentity=60029) `60029`)
-or name, `get_SOA_table` (also called `MortalityTables.table`) loads the bundled copy of the
-table. Remember that not all tables have been tested, though the standard source format should
-mean compatibility with `MortalityTables.jl`.
+All 3,057 files from the [mort.SOA.org](https://mort.soa.org/) snapshot of December 12, 2026 load with `MT.table(id)`. The following counts describe what you get on opening a file, before choosing components.
 
-```julia
-aus_life_table_female = get_SOA_table(60029)
-aus_life_table_female.ultimate[0]  # returns the attained age 0 rate of 0.10139
+| Result | Files | What you can do |
+|:---|---:|:---|
+| `UltimateTable` or `SelectUltimateTable` | 1,717 | Get annual all-cause death probabilities with `rates`. Both are subtypes of `MortalityTable`. |
+| `DecrementTable` | 52 | Identify the event and probability basis before using the rates. |
+| `ImprovementScale` | 61 | Apply annual changes to a base table with `improve` or `cohort`. |
+| `DataTable` | 600 | Inspect the measure. Counts, costs, factors and unresolved series need different treatment. |
+| `TableSet` | 627 | Use `keys` to choose a component, then call `tableinfo` on it. |
+
+!!! warning "Check the study before relying on a rate"
+    The files contain 4,078 component tables. Rules assigned their types without human review. Of those components, 1,012 have no recorded measure (`:unresolved`). Read the source description and check `tableinfo(t).notes`, the population, age basis, period and units. See the [SOA terms of use](https://mort.soa.org/TermsOfUse.aspx).
+
+    Tables 2, 4 and 7 retain published final probabilities just above one. `rates` rejects a path through that year. CIA MI-2017 scales 61021 and 61022 end in 2033. The package has no verified extension rule for them.
+
+To require a particular type, use `MT.table(MT.MortalityTable, id)`. This is useful in a batch where a lapse study should stop the calculation. It expects a mortality table at the top level. For a file like 3142 you still have to choose the component.
+
+## Find a rate by policy year
+
+For a select table, duration 1 begins at issue. At the start of duration ``d`` the attained age is ``x+d-1`` for a life issued at age ``x``. A **label** is the number printed next to a row or column. Sometimes one label covers several actual ages.
+
+Suppose we insured a life at 13 under table 352. The published select rows cover age bands. We can see the labels and the number of select years with `axislabels`.
+
+```@example lookup
+basic = MT.table(352)
+MT.axislabels(basic)
 ```
 
-### Load custom set of tables
+Label 12 covers issue ages 10 through 14. When the insured reaches 27, the policy is in year ``27-13+1=15``. Substituting 12 for 13 in this calculation would move us into the ultimate period one year early.
 
-Download the `.xml` [aka the (`XTbML` format)](https://mort.soa.org/About.aspx) version of the table from [mort.SOA.org](https://mort.soa.org) and place it in a directory of your choosing. Then call `MortalityTables.read_tables(path_to_your_dir)`, which returns a `Dict` of the tables by name.
-
-
-### From CSV
-
-If you have a CSV file that is from [mort.SOA.org](https://mort.SOA.org), or follows the same structure, then you can load and parse the table into a `MortalityTable` like so:
-
-```julia
-using CSV
-using MortalityTables
-
-path = "path/to/table.csv"
-file = CSV.File(path,header=false) # SOA's CSV files have no true header
-table = MortalityTable(file)
+```@example lookup
+last_select = MT.locate(basic, (issue_age=13, attained_age=27))
+first_ultimate = MT.locate(basic, (issue_age=13, duration=16))
+@assert last_select == (select=(issue_age=12, duration=15),) # hide
+@assert first_ultimate == (ultimate=(attained_age=28,),) # hide
+(last_select, first_ultimate)
 ```
 
-### From XTbML
+Use `locate` when you need to explain **which cell** applies. Reading `basic[last_select]` gives its value. For a whole calculation use `rates`, which follows the policy across that boundary and checks every requested rate.
 
-If you have a file using the XTbML format:
-
-```
-using MortalityTables
-path = "path/to/table.xml"
-table = MortalityTables.readXTbML(path)
-```
-
-### Custom Tables
-
-Say you have an ultimate vector and select matrix, and you want to leverage the MortalityTables package.
-
-Here's an example, where we first construct the `UltimateMortality` and then combine
-it with the select rates to get a `SelectMortality` table.
-
-```julia
-using MortalityTables
-
-# represents attained ages of 15 through 100
-ult_vec = [0.005, 0.008, ...,0.805,1.00]
-ult = UltimateMortality(ult_vec,start_age = 15)
+```@example lookup
+q = MT.rates(basic; issue_age=13)
+@assert q[27] == basic[last_select] == 0.00116 # hide
+@assert q[28] == basic[first_ultimate] == 0.00122 # hide
+(at_27=q[27], at_28=q[28])
 ```
 
-We can now use the ultimate rates by themselves:
+With exact issue ages you can also read `t.select[issue_age][attained_age]`. On grouped tables 352–355, `.select[age]` throws because the row label alone would lose the policy's actual starting age. To use only the ultimate rates, pass `select=false` and choose a starting age covered by `t.ultimate`.
 
-```julia
-ult[15]               # 0.005, the rate at age 15
-survival(ult, 15, 16) # 0.995
-```
-
-And join with the select rates, which for our example will start at age 0:
-
-```julia
-# issue age going down the rows, duration across
-select_matrix = [ 0.001 0.002 ... 0.010;
-                  0.002 0.003 ... 0.012;
-                  ...
-                ]
-sel_start_age = 0
-sel = SelectMortality(select_matrix,ult,start_age = 0)
-
-sel[0][0]   # issue age 0, attained age 0 rate of 0.001
-sel[0][100] # issue age 0, attained age 100 rate of 1.0
-```
-
-Lastly, to take the `SelectMortality` and `UltimateMortality` we just created,
-we can combine them into one stored object, along with a `TableMetaData`:
-
-```julia
-my_table = MortalityTable(
-              sel,
-              ult,
-              metadata=TableMetaData(name="My Table", comments="Rates for Product XYZ")
-              )
-```
-
-```@docs; canonical=false
-MortalityTables.readXTbML
-MortalityTables.table
-MortalityTables.get_SOA_table
-```
-
-## Table Constructors
-
-Use these to build your own `MortalityTables.jl`-compatible table:
-
-```@docs; canonical=false
-MortalityTables.MortalityTable
-MortalityTables.SelectMortality
-MortalityTables.UltimateMortality
-MortalityTables.mortality_vector
-```
-
-## Table Attributes
-
-Basic metadata about the table (automatically populated for some tables).
-
-```@docs; canonical=false
-MortalityTables.TableMetaData
-```
-
-Find the final age for which a table defines a rate.
-
-```@docs; canonical=false
-MortalityTables.omega
-```
-
-## Rates, Survival and Decrement
-
-To access the rates, index a table's rate vectors by attained age. Example:
-
-```julia
-julia> vbt2001 = MortalityTables.table("2001 VBT Residual Standard Select and Ultimate - Male Nonsmoker, ANB")
-MortalityTable (Insured Lives Mortality):
-   Name:
-       2001 VBT Residual Standard Select and Ultimate - Male Nonsmoker, ANB
-   Fields:
-       (:select, :ultimate, :metadata)
-   Provider:
-       Society of Actuaries
-   mort.SOA.org ID:
-       1118
-   mort.SOA.org link:
-       https://mort.soa.org/ViewTable.aspx?&TableIdentity=1118
-   Description:
-       2001 Valuation Basic Table (VBT) Residual Standard Select and Ultimate Table -  Male Nonsmoker.
-       Basis: Age Nearest Birthday. 
-       Minimum Select Age: 0. 
-       Maximum Select Age: 99. 
-       Minimum Ultimate Age: 25. 
-       Maximum Ultimate Age: 120
-```
-
-The package revolves around easy-to-access vectors which are indexed by attained age:
-
-```julia
-julia> vbt2001.select[35]          # vector of rates for issue age 35
- 0.00036
- 0.00048
- ⋮
- 0.94729
- 1.0
- 
-julia> vbt2001.select[35][35]      # issue age 35, attained age 35
- 0.00036
- 
-julia> vbt2001.select[35][50:end] # issue age 35, attained age 50 through end of table
-0.00316
-0.00345
- ⋮
-0.94729
-1.0
-
-julia> vbt2001.ultimate[95]        # ultimate vectors only need to be called with the attained age
- 0.24298
-```
-
-### Docstrings
-
-```@docs; canonical=false
-MortalityTables.survival
-```
-
-```@docs; canonical=false
-MortalityTables.decrement
-```
-## Life Expectancy
-
-`curtate_life_expectancy` gives the expected number of whole years lived after an age;
-`complete_life_expectancy` gives the expected remaining lifetime, with survival within each year
-of age following a fractional year assumption (see below).
-
-### Docstrings
-
-```@docs; canonical=false
-MortalityTables.curtate_life_expectancy
-MortalityTables.complete_life_expectancy
-```
-
-## Fractional Year Assumptions
-
-When evaluating survival over partial years when you are given full year mortality
-rates, you must make an assumption over how those deaths are distributed throughout
-the year. Three assumptions are provided as options and are based on formulas
-from the [2016 Experience Study Calculations paper from the SOA](https://www.soa.org/globalassets/assets/Files/Research/2016-10-experience-study-calculations.pdf), specifically pages 40-44.
-
-The three assumptions are:
-
-- `UniformDeaths()` which assumes an increasing force of mortality throughout the year.
-- `ConstantForce()` which assumes a level force of mortality throughout the year.
-- `Balducci()` which assumes a decreasing force of mortality over the year. It seems [to
-be for making it easier](https://www.soa.org/globalassets/assets/library/research/actuarial-research-clearing-house/1978-89/1988/arch-1/arch88v17.pdf) to calculate successive months by hand rather than any theoretical basis.
-
-```@docs; canonical=false
-MortalityTables.DeathDistribution
-MortalityTables.Balducci
-MortalityTables.UniformDeaths
-MortalityTables.ConstantForce
-```
-## Select-period deterioration (Dukes-MacDonald)
-
-The Dukes-MacDonald methods estimate how the mortality of a select cohort deteriorates
-when excess lapses remove the healthier lives. Three variants are provided, following
-[Doll (2003)](https://www.soa.org/globalassets/assets/library/newsletters/product-development-news/2003/july/pdn-2003-iss56-doll-a.pdf).
-Each has two methods: one taking the point-in-scale and select rates directly, and one
-taking a `SelectUltimateTable` together with the issue and attained ages.
-
-These functions are not exported; call them as `MortalityTables.dukes_macdonald1` etc.
-
-```@docs; canonical=false
-MortalityTables.dukes_macdonald1
-MortalityTables.dukes_macdonald2
-MortalityTables.dukes_macdonald3
-```
+For a lapse study, a claim termination table or a table of survivor counts, see [Reading other SOA studies](studies.md). For calculations with the selected mortality rates, continue to [Survival and life expectancy](survival.md).

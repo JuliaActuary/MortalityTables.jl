@@ -69,3 +69,15 @@ end
 
 (m::ParametricMortality)(x) = hazard(m, x)
 Base.broadcastable(pm::ParametricMortality) = Ref(pm)
+
+# A two-endpoint override can use this to avoid cancellation at large ages.
+function _integrated_hazard(m::ParametricMortality,a,b)
+    _check_age(m,a)
+    _check_age(m,b)
+    quadgk(x->hazard(m,x),a,b)[1]
+end
+function survival_decrement(m::ParametricMortality,a,b,::DeathDistribution=UniformDeaths())
+    a<=b || throw(DomainError((a,b),"expected a forward interval"))
+    H = cumhazard(m,a,b)
+    (exp(-H), -expm1(-H))
+end

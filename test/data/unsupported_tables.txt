@@ -1,6 +1,7 @@
 # The bundled mort.soa.org tables (by id) that MortalityTables does not load, with the
-# error each raises; all of them also failed to load in 2.6.0. `test/XTbML.jl` checks that
-# exactly these fail, so a newly failing or newly loading table updates this list.
+# error each raises. Those already in the 2020-02-15 snapshot also failed to load in 2.6.0;
+# the others were added to mort.soa.org later. `test/XTbML.jl` checks that exactly these
+# fail, so a newly failing or newly loading table updates this list.
 #
 # ArgumentError: a layout other than an ultimate table, or a select table followed by an
 #   ultimate table: other axes (such as weeks, months or calendar years) or more tables.
@@ -742,6 +743,18 @@
 3608 ArgumentError
 3609 ArgumentError
 3610 ArgumentError
+3611 ArgumentError
+3612 ArgumentError
+3700 ArgumentError
+3701 ArgumentError
+3702 ArgumentError
+3703 ArgumentError
+3704 ArgumentError
+3705 ArgumentError
+3710 ArgumentError
+3711 ArgumentError
+3720 ArgumentError
+3721 ArgumentError
 23004 ArgumentError
 23005 ArgumentError
 23006 ArgumentError
@@ -766,3 +779,13 @@
 23025 ArgumentError
 23026 ArgumentError
 23027 ArgumentError
+28001 ArgumentError
+28002 ArgumentError
+28003 ArgumentError
+28004 ArgumentError
+28005 ArgumentError
+28006 ArgumentError
+61021 ArgumentError
+61022 ArgumentError
+61023 ArgumentError
+61024 ArgumentError
