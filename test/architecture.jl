@@ -334,6 +334,23 @@ end
     @test_throws "SOA 3612 calendar_year=2038" MT.improve(MT.table(3534), MT.table(3612); year = 2038, extrapolation = :error)
 end
 
+@testset "RP-2000 combined healthy rates are for 2000" begin
+    # 987 and 991 print Tables 4-5 and 4-6 of the RP-2000 report, like 1594:1599. The SOA describes
+    # 987 as base year 1992, whose rates are in 985:986 (men) and 989:990 (women).
+    for (combined, employee, annuitant, earlier) in ((987, 1594, 1595, 986), (991, 1597, 1598, 990))
+        q = MT.table(combined).ultimate
+        @test q[1:50] == MT.table(employee).ultimate[1:50]
+        @test q[70:120] == MT.table(annuitant).ultimate[70:120]
+        @test q[70:120] != MT.table(earlier).ultimate[70:120]
+        @test all(id -> MT.tableinfo(id).base_year == 2000, (combined, employee, annuitant))
+        @test MT.tableinfo(earlier).base_year == 1992
+    end
+    # 25 years of Scale AA from 2000, not 33 from 1992
+    aa = MT.table(924)
+    @test aa[65] == 0.014
+    @test MT.improve(MT.table(987), aa; year = 2025).ultimate[65] ≈ 0.012737 * (1 - 0.014)^25
+end
+
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
 # https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf
 @testset "MP-2021 published period rates and cohort expectations" begin

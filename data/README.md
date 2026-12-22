@@ -16,6 +16,7 @@ Of 4,078 components, 1,761 represent annual standalone mortality, 1,131 other de
 - In 1440–1443 a negative source change denotes a decrease. Typed improvements reverse that sign. In 2953 year 1 ends in 2004. MP and CPM-B scales repeat their final columns under the source rule. AVÖ 2963–2964 contain trend parameters and remain data.
 - The central issue-age labels in 352, 354 and 355 differ from 353, which uses lower bounds. On 2361–2363 the first axis of the select region is attained age. The issue age is attained age minus duration plus one. These tables remain unresolved.
 - Keys for 408 two-component persistency studies follow the study descriptions. The second description on 1505, 2180, 2240 and 2265 mentions both measures. Their face-amount key follows the study convention. Ambiguous pairs keep numbered keys. RP-2014 employee and healthy annuitant components use a 2014 period origin.
+- 987 and 991 hold the RP-2000 combined healthy rates for 2000 (Tables 4-5 and 4-6), like 1594–1599. The SOA describes 987 as base year 1992 and gives no year for 991. The rates for 1992 are in 985, 986, 988–990 and 992.
 
 ## Interpreting the ledger
 
