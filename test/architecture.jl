@@ -351,6 +351,37 @@ end
     @test MT.improve(MT.table(987), aa; year = 2025).ultimate[65] ≈ 0.012737 * (1 - 0.014)^25
 end
 
+@testset "A calculated table says how it was calculated" begin
+    text(t) = repr("text/plain", t)
+    base, mp = MT.table(3534), MT.table(3612)
+    @test occursin("Name:
+       Pri-2012 Male Retiree", text(base))
+    @test !occursin("Calculation", text(base)) && !occursin("ource table", text(base))
+    period = MT.improve(base, mp; year = 2025)
+    @test occursin("Calculation:
+       improved from 2012 to 2025 with scale SOA 3612
+", text(period))
+    @test occursin("Source table:
+       Pri-2012 Male Retiree", text(period))
+    @test occursin("ID of the source table:
+       3534", text(period))
+    # each step of a staged projection, the first one first
+    @test occursin(
+        "improved from 2012 to 2020 with scale SOA 3612
+       improved from 2020 to 2025 with scale SOA 3612
+",
+        text(MT.improve(MT.improve(base, mp; year = 2020), mp; year = 2025))
+    )
+    @test occursin("cohort aged 65 in 2025, improved from 2012 with scale SOA 3612
+", text(MT.cohort(base, mp; age = 65, year = 2025)))
+    flat = MT.ImprovementScale(fill(0.01, 121); ages = 0:120)
+    later = MT.cohort(MT.table(1118), flat; issue_age = 40, age = 45, year = 2025, base_year = 2001)
+    @test occursin("cohort issued at 40 and aged 45 in 2025, improved from 2001 with a scale without a recorded source
+", text(later))
+    @test occursin("annual rates from survivor counts
+", text(MT.lives_to_rates(MT.table(2759))))
+end
+
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
 # https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf
 @testset "MP-2021 published period rates and cohort expectations" begin

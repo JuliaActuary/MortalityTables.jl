@@ -160,36 +160,32 @@ function MortalityTable(select::AbstractMatrix, ultimate::AbstractVector; start_
 end
 
 
+# The calculations behind a table, in the order they were applied. A table read from a file has none.
+_calculations(::Union{Nothing, SOASource}) = String[]
+_calculations(d::Derivation) = [_calculations(first(d.inputs)); _calculation(d)]
+function _calculation(d::Derivation)
+    p = d.params
+    d.op === :lives_to_rates && return "annual rates from survivor counts"
+    scale = last(d.inputs) isa SOASource ? "scale SOA $(last(d.inputs).id)" : "a scale without a recorded source"
+    d.op === :improve && return "improved from $(p.base_year) to $(p.year) with $scale"
+    issued = isnothing(p.issue_age) ? "" : "issued at $(p.issue_age) and "
+    return "cohort $(issued)aged $(p.age) in $(p.year), improved from $(p.base_year) with $scale"
+end
+
+# A calculated table keeps the metadata of the table it came from, so the labels say so.
 function Base.show(io::IO, ::MIME"text/plain", mt::MortalityTable)
-    print(
-        io,
-        """
-        MortalityTable ($(mt.metadata.content_type)):
-           Name:
-               $(mt.metadata.name)
-           Fields:
-               $(fieldnames(typeof(mt)))
-           Provider:
-               $(mt.metadata.provider)
-        """,
-    )
+    md, steps = mt.metadata, _calculations(mt.info.source)
+    of_source = isempty(steps) ? "" : " of the source table"
+    println(io, "MortalityTable ($(md.content_type)):")
+    field(label, values...) = (println(io, "   ", label, ":"); foreach(v -> println(io, "       ", v), values))
+    isempty(steps) || field("Calculation", steps...)
+    field(isempty(steps) ? "Name" : "Source table", md.name)
+    field("Fields", fieldnames(typeof(mt)))
+    field("Provider", md.provider)
     # only mort.SOA.org sourced tables have an id and a link
-    if mt.metadata.id !== nothing
-        print(
-            io,
-            """
-               mort.SOA.org ID:
-                   $(mt.metadata.id)
-               mort.SOA.org link:
-                   https://mort.soa.org/ViewTable.aspx?&TableIdentity=$(mt.metadata.id)
-            """,
-        )
+    if md.id !== nothing
+        field("mort.SOA.org ID" * of_source, md.id)
+        field("mort.SOA.org link", "https://mort.soa.org/ViewTable.aspx?&TableIdentity=$(md.id)")
     end
-    print(
-        io,
-        """
-           Description:
-               $(mt.metadata.description)
-        """,
-    )
+    return field("Description" * of_source, md.description)
 end
