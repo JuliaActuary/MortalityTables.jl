@@ -111,7 +111,7 @@ function _raw(id)
     end
 end
 """
-    rawtable(id::Int)
+    rawtable(id::Integer)
     rawtable(path::AbstractString)
     rawtable(file::CSV.File)
 
@@ -120,7 +120,7 @@ Load CSV.jl first for the CSV method and use `header=false`. Strings are paths.
 Each block's `values` array uses positions in its `labels`, before scaling or
 duration adjustments. A published blank is `missing`.
 """
-rawtable(id::Int) = deepcopy(_raw(id))
+rawtable(id::Integer) = deepcopy(_raw(id))
 
 function _normalize(block, divisor, sign = 1)
     v = block.values
@@ -212,7 +212,7 @@ The optional type `T` requests a supported interpretation of that type and
 raises an `ArgumentError` if there is none. It does not convert the numbers
 into another measure. `get_SOA_table` is the exported alias.
 """
-function table(id::Int)
+function table(id::Integer)
     raw = _raw(id)
     rr = _REGISTRY[id]
     length(rr) == 1 && return _component(raw, only(rr))
@@ -236,7 +236,7 @@ Exported alias for [`table`](@ref). Load a bundled file by integer SOA ID or
 unambiguous name. The result can be a [`TableSet`](@ref) or a single component.
 """
 const get_SOA_table = table
-tableinfo(k::Union{Int, AbstractString}) = tableinfo(table(k))
+tableinfo(k::Union{Integer, AbstractString}) = tableinfo(table(k))
 
 function MortalityTable(raw::RawTable)
     n = length(raw.blocks)

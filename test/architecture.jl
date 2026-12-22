@@ -419,6 +419,16 @@ end
     end
 end
 
+@testset "Any integer is an SOA ID" begin
+    for T in (Int32, UInt16, BigInt)
+        @test MT.table(T(1118)) == MT.table(1118)
+        @test MT.table(MT.MortalityTable, T(1118)) == MT.table(1118)
+        @test MT.tableinfo(T(1118)) == MT.tableinfo(1118)
+        @test string(MT.rawtable(T(1118))) == string(MT.rawtable(1118))
+    end
+    @test_throws ArgumentError MT.table(Int32(0))
+end
+
 # SOA Research Institute, Mortality Improvement Scale MP-2021 (2021), pp. 18 and 36.
 # https://www.soa.org/globalassets/assets/files/resources/experience-studies/2021/2021-mp-scale-report.pdf
 @testset "MP-2021 published period rates and cohort expectations" begin
